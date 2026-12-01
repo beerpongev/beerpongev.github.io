@@ -1,6 +1,6 @@
 import {contributionFor,normalizeContribution,validDate,applyBankPayment} from './contributions.js';
 import {fullName,nameKey} from './registration.js';
-import {debitAllocations} from './debit-workflow.js';
+import {debitAllocations,debitSettlementSelection,validateDebitAnnuals} from './debit-workflow.js';
 import {validIBAN,joinedDate,SPARKASSE_COLUMNS} from './debit-export.js';
 const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),n=>n.toString(16).padStart(2,'0')).join('');
 const cleanBank=row=>({id:row.id,date:row.date,amountCents:row.amountCents,name:String(row.name??'').slice(0,200),iban:String(row.iban??'').slice(0,80),purpose:String(row.purpose??'').slice(0,1000),reference:String(row.reference??'').slice(0,200),bookingText:String(row.bookingText??'').slice(0,200),mandate:String(row.mandate??'').slice(0,80),originalCents:row.originalCents??0});
@@ -57,21 +57,41 @@ export function createDebitWorkflowStore(environment){
     const scheduled=[...new Set([...(run.data().scheduledMemberIds??[]),memberId])];tx.update(runRef,{scheduledMemberIds:scheduled,status:scheduled.length===run.data().items.length?'submitted':'partial',revision:run.data().revision+1,updatedAt:e.api.serverTimestamp()});return{already:false,id:itemId};
    });
   },
-  startDebitSettlement:async(row,itemIds,kind)=>{
+  startDebitSettlement:async(row,itemIds,kind,refs=[])=>{
    const e=await board();if(!/^[a-f0-9]{64}$/.test(row.id)||!validDate(row.date)||!Number.isInteger(row.amountCents)||Math.abs(row.amountCents)>10000000||!['payment','return'].includes(kind)||kind==='payment'&&row.amountCents<=0||kind==='return'&&row.amountCents>=0||!itemIds.length||itemIds.length>1000||itemIds.some(id=>!/^[a-f0-9]{64}$/.test(id))||new Set(itemIds).size!==itemIds.length)throw Error('Ungültiger Bankabgleich.');
    const groupRef=ref(e,'debitSettlements',row.id),ids=itemIds.slice().sort();
    await e.api.runTransaction(e.db,async tx=>{const [old,legacy]=await Promise.all([tx.get(groupRef),tx.get(ref(e,'contributionTransactions',row.id))]);if(legacy.exists())throw Error('Dieser Umsatz wurde bereits manuell zugeordnet.');if(old.exists()){if(old.data().kind!==kind||JSON.stringify(old.data().itemIds)!==JSON.stringify(ids)||JSON.stringify(old.data().bank)!==JSON.stringify(cleanBank(row)))throw Error('Dieser Umsatz wurde bereits anders zugeordnet.');return;}
-    const items=await Promise.all(ids.map(id=>tx.get(ref(e,'debitRunItems',id))));if(items.some(i=>!i.exists()||i.data().status!==(kind==='payment'?'scheduled':'paid')))throw Error('Auswahl enthält bereits bearbeitete oder unbestätigte Aufträge.');const total=items.reduce((n,i)=>n+i.data().amountCents,0),principal=kind==='return'?(row.originalCents||Math.abs(row.amountCents)):row.amountCents;
-    if(total!==principal||kind==='return'&&Math.abs(row.amountCents)<principal)throw Error('Bankbetrag und Summe der ausgewählten Aufträge stimmen nicht überein. Gebühren getrennt prüfen.');
-    tx.set(groupRef,{bank:cleanBank(row),itemIds:ids,kind,totalCents:total,completedItemIds:[],status:'processing',createdBy:e.auth.currentUser.uid,createdAt:e.api.serverTimestamp(),updatedAt:e.api.serverTimestamp()});
+    const stored=await Promise.all(ids.map(id=>tx.get(ref(e,'debitRunItems',id)))),items=[],materialize=[],confirmedRuns=new Map();
+    for(let n=0;n<ids.length;n++){
+     const id=ids[n],data=stored[n].data();
+     if(data){if(kind==='payment'&&data.status==='prepared'){const run=await tx.get(ref(e,'debitExports',data.runId));if(!run.exists()||!['prepared','partial','submitted'].includes(run.data().status))throw Error('Der CSV-Export ist nicht mehr verfügbar.');confirmedRuns.set(data.runId,run.data());items.push({id,...data,exportCreatedAt:run.data().createdAt});}else items.push({id,...data});continue;}
+     const source=refs.filter(r=>r.id===id);if(kind!=='payment'||source.length!==1||await hash(source[0].runId+'|'+source[0].memberId)!==id)throw Error('Auswahl enthält bereits bearbeitete oder fehlende Aufträge.');
+     const {runId,memberId}=source[0],[run,member]=await Promise.all([tx.get(ref(e,'debitExports',runId)),tx.get(ref(e,'members',memberId))]);
+     if(!run.exists()||!member.exists()||!['prepared','partial','submitted'].includes(run.data().status))throw Error('Export oder Mitglied ist nicht mehr verfügbar.');
+     const snapshot=run.data().items.find(i=>i.memberId===memberId);if(!snapshot)throw Error('Mitglied ist nicht im gespeicherten CSV-Export enthalten.');
+     confirmedRuns.set(runId,run.data());
+     const allocations=debitAllocations(snapshot,run.data().year),item={runId,memberId,name:snapshot.name,bankName:snapshot.bankName||snapshot.name,iban:snapshot.iban||String(member.data().iban??'').replace(/\s/g,'').toUpperCase(),mandate:snapshot.mandate||'',amountCents:snapshot.amountCents,allocations,status:'prepared',createdBy:e.auth.currentUser.uid,createdAt:e.api.serverTimestamp(),updatedAt:e.api.serverTimestamp()};
+     items.push({id,...item,exportCreatedAt:run.data().createdAt});materialize.push({id,item});
+    }
+    const principal=kind==='return'?(row.originalCents||Math.abs(row.amountCents)):0,selection=debitSettlementSelection(row,ids,items,principal);
+    if(selection.kind!==kind)throw Error('Buchungsart und Bankumsatz stimmen nicht überein.');
+    const memberIds=[...new Set(items.map(i=>i.memberId))],memberDocs=await Promise.all(memberIds.map(id=>tx.get(ref(e,'members',id))));if(memberDocs.some(m=>!m.exists()))throw Error('Mitglied wurde gelöscht.');
+    const members=memberDocs.map((m,n)=>({id:memberIds[n],...m.data()})),portions=items.flatMap(i=>i.allocations.map(a=>({memberId:i.memberId,year:a.year}))),annualDocs=await Promise.all(portions.map(a=>tx.get(annual(e,a.memberId,a.year)))),byYear={};
+    portions.forEach((a,n)=>{if(annualDocs[n].exists())(byYear[a.year]??=[]).push(annualDocs[n].data());});
+    validateDebitAnnuals([selection],items,members,byYear);
+    // Alle Nachweise werden gelesen und geprüft, bevor Dokumente geschrieben werden.
+    for(const {id,item}of materialize)tx.set(ref(e,'debitRunItems',id),item);
+    // Ein gebuchter Bankumsatz ist ebenfalls ein Banknachweis. Solche Exporte nicht mehr als ungesendet verwerfen.
+    for(const [runId,run]of confirmedRuns){const confirmed=[...new Set([...(run.scheduledMemberIds??[]),...items.filter(i=>i.runId===runId).map(i=>i.memberId)])];tx.update(ref(e,'debitExports',runId),{scheduledMemberIds:confirmed,status:confirmed.length===run.items.length?'submitted':'partial',revision:run.revision+1,updatedAt:e.api.serverTimestamp()});}
+    tx.set(groupRef,{bank:cleanBank(row),itemIds:ids,kind,totalCents:selection.totalCents,completedItemIds:[],status:'processing',createdBy:e.auth.currentUser.uid,createdAt:e.api.serverTimestamp(),updatedAt:e.api.serverTimestamp()});
    });return api.resumeDebitSettlement(row.id);
   },
   resumeDebitSettlement:async id=>{
    const e=await board(),groupRef=ref(e,'debitSettlements',id),group=await e.api.getDoc(groupRef);if(!group.exists())throw Error('Abgleich fehlt.');if(group.data().status==='complete')return{already:true};
-   for(const itemId of group.data().itemIds){const itemRef=ref(e,'debitRunItems',itemId);await e.api.runTransaction(e.db,async tx=>{const [g,item]=await Promise.all([tx.get(groupRef),tx.get(itemRef)]);if(g.data().completedItemIds.includes(itemId))return;const d=item.data(),kind=g.data().kind,bank=g.data().bank;if(!d||d.status!==(kind==='payment'?'scheduled':'paid'))throw Error('Ein Auftrag wurde inzwischen anders bearbeitet. Abgleich '+id+' bitte prüfen.');
+   for(const itemId of group.data().itemIds){const itemRef=ref(e,'debitRunItems',itemId);await e.api.runTransaction(e.db,async tx=>{const [g,item]=await Promise.all([tx.get(groupRef),tx.get(itemRef)]);if(g.data().completedItemIds.includes(itemId))return;const d=item.data(),kind=g.data().kind,bank=g.data().bank;if(!d||!(kind==='payment'?['scheduled','prepared'].includes(d.status):d.status==='paid'))throw Error('Ein Auftrag wurde inzwischen anders bearbeitet. Abgleich '+id+' bitte prüfen.');
     const member=await tx.get(ref(e,'members',d.memberId));if(!member.exists())throw Error('Mitglied wurde gelöscht. Abgleich bitte prüfen.');const updates=[];
     for(const a of d.allocations){const contribution=await tx.get(annual(e,d.memberId,a.year)),c=contributionFor({id:d.memberId,...member.data()},a.year,contribution.exists()?[contribution.data()]:[]),receiptId=await hash(id+'|'+itemId+'|'+a.year),receiptRef=ref(e,'contributionTransactions',receiptId),old=await tx.get(receiptRef);if(old.exists())throw Error('Widersprüchlicher Teilbeleg. Bitte den Abgleich prüfen.');if(kind==='return'&&c.paidCents<a.amountCents)throw Error('Die Rücklastschrift übersteigt den aktuellen Zahlungsstand '+a.year+'.');
-     if(kind==='payment'&&(c.status!=='scheduled'||c.dueCents-c.paidCents!==a.amountCents))throw Error('Der Zahlungsstand '+a.year+' wurde seit der Bankbestätigung geändert. Bitte prüfen; es wurde nichts zusätzlich gutgeschrieben.');
+     if(kind==='payment'&&(!(d.status==='scheduled'?c.status==='scheduled':['open','pending','returned','review'].includes(c.status))||c.dueCents-c.paidCents!==a.amountCents))throw Error('Der Zahlungsstand '+a.year+' wurde seit der Bankbestätigung beziehungsweise dem CSV-Export geändert. Bitte prüfen; es wurde nichts zusätzlich gutgeschrieben.');
      const portion={...bank,amountCents:kind==='return'?-a.amountCents:a.amountCents,originalCents:kind==='return'?a.amountCents:0},next=applyBankPayment(c,portion,kind);updates.push({year:a.year,c,next,receiptRef,portion});
     }
     for(const u of updates){tx.set(annual(e,d.memberId,u.year),ledger(e,d.memberId,u.year,u.next,u.c));const {id:unused,...bankData}=u.portion;tx.set(u.receiptRef,{...bankData,memberId:d.memberId,year:u.year,kind,paidDelta:u.next.paidCents-u.c.paidCents,settlementId:id,bankAmountCents:bank.amountCents,recordedBy:e.auth.currentUser.uid,createdAt:e.api.serverTimestamp()});}
