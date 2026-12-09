@@ -1,0 +1,120 @@
+/* Eigenständige Gestaltung ausschließlich aus altes_LOGO.svg: Schwarz, Weiß, Becherrot. */
+:root{--ink:#111111;--paper:#ffffff;--accent:#b01818;--navy:var(--ink);--cream:var(--paper);--red:var(--accent);--muted:#626262;--line:#dedede;--white:#ffffff;--radius:10px;color:var(--ink);background:var(--paper);font-family:Inter,"Segoe UI",Arial,sans-serif}
+body{background:var(--paper)}
+:focus-visible{outline-color:var(--accent)}
+h1,h2,h3,h4{color:inherit}
+.eyebrow{color:var(--muted);font-weight:800;letter-spacing:.16em}
+.masthead{background:#ffffff;color:var(--ink);border-bottom:1px solid var(--ink);overflow:visible}
+.masthead::after{display:none}
+.masthead .topbar{padding-block:14px;gap:26px;min-height:144px}
+.masthead .brand{display:block;flex:0 1 314px;max-width:314px;min-width:0}
+.masthead .brand img{display:block;width:100%;height:auto;max-height:none;object-fit:contain;aspect-ratio:3416/1360}
+.masthead .account{justify-content:flex-end;align-items:center;gap:14px}
+.header-status{gap:7px;max-width:220px}
+.header-status .connection{font-size:.8125rem;color:var(--muted)}
+.header-status .connection:before{background:#b18b12}
+.header-status .connection.online:before{background:#22755b}
+.phase-pill{color:var(--ink);border:1px solid #b7b7b7;background:#f7f7f7;font-size:.8125rem;min-height:34px;padding:7px 12px;border-radius:5px}
+.masthead .button.ghost{color:var(--ink);background:#ffffff;border-color:#b7b7b7;font-size:.875rem}
+.masthead .button.ghost:hover{border-color:var(--ink);background:#f5f5f5}
+.masthead .notification-control summary{color:var(--ink);border-color:#b7b7b7;background:#ffffff}
+.masthead .notification-control summary:hover{background:#f5f5f5;border-color:var(--ink)}
+.mode-banner{background:#f5f5f5;border-bottom:1px solid var(--line);color:#4b4b4b;font-size:.8125rem}
+.mode-banner select{background:#ffffff;color:var(--ink);border-color:#b7b7b7}
+.tabs{background:#ffffff;border-bottom:1px solid var(--line)}
+.tabs button{color:#626262;font-size:.875rem;min-height:48px}
+.tabs button[aria-current]{color:var(--ink);border-bottom-color:var(--accent);font-weight:800}
+.tabs button:hover{color:var(--ink);background:#f7f7f7}
+.button{border-radius:5px;background:var(--ink);border-color:var(--ink);color:#ffffff}
+.button.red-button{background:var(--accent);border-color:var(--accent)}
+.button.light{background:#ffffff;color:var(--ink);border-color:#cfcfcf}
+.button.light:hover{background:#f5f5f5;border-color:#888888}
+.button.ghost{border-color:#ffffff80;background:transparent;color:#ffffff}
+.button.danger{color:var(--accent);border-color:#b0181866}
+.text-button{text-decoration-thickness:1px}
+select:not([multiple]){appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23111111' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:36px}
+.panel,.team-card,.table-card,.rule-topic{border-color:var(--line);box-shadow:none}
+.club-welcome{margin:14px 0 34px}
+.club-welcome h1{font-size:clamp(2.8rem,8vw,5.25rem);font-weight:850;letter-spacing:-.055em;line-height:1.04}
+.club-welcome>p:last-child{font-size:1rem;line-height:1.8;color:#626262;max-width:670px}
+.club-next-event{background:#111111;border-radius:10px;border-top:4px solid var(--accent);color:#ffffff;isolation:isolate}
+.club-next-event:before{content:"";inset:auto 0 0 auto;width:70%;height:100%;background:url("../../brand/legacy/skyline.png") right bottom/contain no-repeat;filter:grayscale(1) invert(1);mix-blend-mode:screen;opacity:.14;pointer-events:none;mask-image:linear-gradient(to right,transparent,#000)}
+.club-next-event>div{z-index:1}
+.club-next-event .eyebrow{color:#e6e6e6}
+.club-next-event h2{color:#ffffff}
+.club-next-event .club-event-date{color:#ffffff}
+.club-next-event .button:not(.ghost){background:var(--accent);border-color:var(--accent);color:#ffffff}
+.club-edition-art{border-left-color:#ffffff3d}
+.club-edition-art>span{color:#ffffff}
+.club-edition-art>small{color:#d8d8d8;font-size:.6875rem}
+.club-card-meta .tag.red-tag{background:#ededed;color:var(--accent)}
+.club-join{border-top-color:var(--accent)}
+.tournament-navigation button[aria-current]{background:var(--ink);border-color:var(--ink);color:#ffffff}
+.rules-tournament{background:#111111;color:#ffffff;border-top:4px solid var(--accent)}
+.rules-tournament .rules-kicker{color:#e5e5e5}
+.rules-tournament p,.rules-filling div>span,.rules-or{color:#e6e6e6}
+.rules-kicker{font-size:.6875rem}
+.rules-editions{background:#f0f0f0}
+.rules-editions button[aria-pressed=true]{background:#ffffff;color:var(--ink)}
+.rule-topic[open]>summary,.rule-topic-short h4{background:#f5f5f5}
+.rule-current-beer,.notice{background:#f4f4f4;border-left-color:#7c7c7c}
+.notice.error{background:#f0f0f0;border-left-color:var(--accent)}
+.document-text mark,#rules-root mark{background:#dfdfdf;color:#111111}
+.registration-costs{background:#f4f4f4}
+.registration-section>legend{background:var(--ink)}
+.registry-editor .registration-player>legend{background:var(--accent)}
+.registration-page #registration-availability{background:#111111;color:#ffffff}
+.registry-protected-note{color:var(--muted)}
+.winner-option:has(input:checked){background:#f2f2f2;border-color:var(--accent)}
+.own-badge{background:#f1f1f1;color:#111111;border-color:#a7a7a7}
+.own-row{background:#f4f4f4}
+.own-match{border-left-color:var(--accent)!important}
+.own-banner{background:#f4f4f4;border-left-color:var(--accent)}
+.queue-candidate:has(input:checked){background:#f5f5f5}
+.table-card.table-state-open{background:#fdf0f0;border-top-color:var(--accent)}
+.table-card.table-state-preparing{background:#fff8df;border-top-color:#bd8e1c}
+.table-card.table-state-playing,.table-card.table-state-draining{background:#f0f8f2;border-top-color:#348658}
+.table-status.status-open{background:#f9dfdf;color:#8f1010}
+.table-status.status-preparing{background:#fff0bc;color:#725100}
+.table-status.status-playing,.table-status.status-draining{background:#deeedf;color:#24552b}
+.registry-transfer-action{background:#fcf0f0;border-color:var(--accent);color:#7f1111}
+.registry-transfer-done{background:#edf7ef;border-color:#84b08b;color:#24552b}
+.account-membership-active{background:#e8f4e8;color:#24552b;border-color:#9fc4a2}
+.profile-value-new{background:#ffffff;color:#111111;border-left:3px solid var(--accent)}
+.profile-value-new mark.profile-char-change{background:#f2d5d5;color:#111111}
+.profile-field-added .profile-change-badge{background:#e8f4e8;color:#24552b}
+.profile-field-removed .profile-change-badge,.profile-field-removed .profile-value-new{background:#f9eaea;color:#7f1111}
+.profile-change-summary{border-left-color:var(--accent);color:#111111}
+.role-badge.role-player{background:#f1f1f1;color:#252525;border-color:#b8b8b8}
+.signature-block canvas{background:#ffffff;border-color:#888888}
+.form-error{color:#7f1111;background:#eeeeee}
+.membership-panel,.membership-panel fieldset{border-color:var(--line)}
+.footer{border-top:1px solid #111111;color:#111111}
+.footer b{color:var(--accent)}
+.toast,.app-update{background:#111111;color:#ffffff;box-shadow:0 6px 30px #00000026}
+dialog{background:#ffffff;color:#111111;box-shadow:0 24px 100px #00000055}
+dialog::backdrop{background:#0000008c}
+.bank-batch-toolbar{background:#ffffff}
+#workflow-bank-matches .bank-transaction:has([data-select-payment]:checked){background:#f6f6f6;box-shadow:inset 4px 0 #111111}
+@media(min-width:1000px){.club-next-event{padding:38px 40px}.tabs #navigation{gap:4px}}
+@media(max-width:649px){
+ .masthead .topbar{display:grid;grid-template-columns:1fr;padding-block:12px;gap:12px;min-height:0}
+ .masthead .brand{width:min(310px,100%);max-width:310px;justify-self:start}
+ .masthead .account{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;gap:10px}
+ .header-status{justify-items:start;text-align:left;gap:4px;max-width:180px}
+ .header-status .connection{font-size:.75rem;justify-content:flex-start;text-align:left}
+ .phase-pill{font-size:.75rem;padding:5px 9px;min-height:30px}
+ .masthead #login-button{font-size:.8125rem;min-height:40px;padding:8px 12px}
+ .masthead .account>.notification-control{margin-left:auto}
+ .tabs #navigation{gap:0;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .tabs button{padding:12px 4px 10px;font-size:.8125rem;min-height:47px}
+ .club-next-event{padding:24px 20px}
+ .club-next-event:before{width:100%;height:190px;opacity:.1}
+ .club-welcome{margin-top:8px}
+ .club-welcome h1{font-size:clamp(2.65rem,11vw,3.8rem)}
+ .club-welcome>p:last-child{font-size:.9375rem}
+ .section-head p{font-size:.875rem}
+ .rules-filling b{font-size:clamp(1.15rem,4.4vw,1.7rem)}
+}
+@media(prefers-reduced-motion:no-preference){.button,.tabs button{transition:background-color .15s ease,border-color .15s ease,color .15s ease}}
+@media print{.masthead{background:#ffffff;color:#111111}.masthead .brand{width:230px}.club-next-event,.rules-tournament{background:#ffffff;color:#111111;border:1px solid #111111}.club-next-event:before{display:none}.club-next-event h2,.club-next-event p,.rules-tournament p{color:#111111}}

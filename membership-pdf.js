@@ -2,18 +2,20 @@
 import { PDFDocument, rgb } from './vendor/pdf-lib.esm.min.js';
 import fontkit from './vendor/fontkit.es.min.js';
 import {annualFee} from './pricing.js';
+import {currentDesign,designById} from './themes.js';
 
 const W=595.28,H=841.89,M=44,CW=W-2*M;
-const ink=rgb(.004,.118,.208),muted=rgb(.36,.43,.48),red=rgb(.82,0,.08),cream=rgb(.985,.965,.915),line=rgb(.83,.85,.83);
-let assets;
+let fonts;const logos=new Map();
 const read=async path=>{const r=await fetch(new URL(path,import.meta.url));if(!r.ok)throw new Error('PDF-Datei konnte nicht geladen werden: '+path);return new Uint8Array(await r.arrayBuffer());};
-export function preloadMembershipPDF(){return assets??=Promise.all([read('./vendor/fonts/NotoSans-Regular.ttf'),read('./vendor/fonts/NotoSans-Bold.ttf'),read('./icons/academy-512.png')]).catch(error=>{assets=null;throw error;});}
+export async function preloadMembershipPDF(designId=currentDesign().id){const design=designById(designId);fonts??=Promise.all([read('./vendor/fonts/NotoSans-Regular.ttf'),read('./vendor/fonts/NotoSans-Bold.ttf')]).catch(error=>{fonts=null;throw error;});if(!logos.has(design.id))logos.set(design.id,read('./'+design.logo).catch(error=>{logos.delete(design.id);throw error;}));const [typefaces,logo]=await Promise.all([fonts,logos.get(design.id)]);return [...typefaces,logo];}
 export const pdfDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value??'')?value.split('-').reverse().join('.'):String(value??'');
 export function membershipFilename(data){return 'Mitgliedsantrag-'+[data.firstName,data.lastName].join('-').normalize('NFKC').replace(/[^\p{L}\p{N}_-]+/gu,'-').slice(0,100)+'.pdf';}
 
 export async function createMembershipPDF(data,signatures){
+  // Das beim Start gewählte Design bleibt für das gesamte Dokument konsistent.
+  const design=currentDesign(),colors=design.pdf,ink=rgb(...colors.ink),muted=rgb(...colors.muted),red=rgb(...colors.accent),cream=rgb(...colors.surface),line=rgb(...colors.line);
   const fee=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(annualFee((data.requestedJoined||data.applicationDate).slice(0,4))/100);
-  const [regular,bold,logoBytes]=await preloadMembershipPDF();
+  const [regular,bold,logoBytes]=await preloadMembershipPDF(design.id);
   const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
   const font=await pdf.embedFont(regular,{subset:true}),strong=await pdf.embedFont(bold,{subset:true}),logo=await pdf.embedPng(logoBytes);
   pdf.setTitle('Mitgliedsantrag – Beerpong Academy e. V.');pdf.setAuthor('Beerpong Academy e. V.');pdf.setSubject('Mitgliedsantrag und Einzugsermächtigung');pdf.setCreator('Beerpong Academy Turnier-App');pdf.setLanguage('de-DE');
@@ -23,7 +25,7 @@ export async function createMembershipPDF(data,signatures){
   const wrap=(value,width,size=10,f=font)=>{
     const result=[];for(const paragraph of String(value??'').split('\n')){let row='';for(const word of paragraph.split(/\s+/)){if(!word)continue;const candidate=row?row+' '+word:word;if(f.widthOfTextAtSize(candidate,size)<=width){row=candidate;continue;}if(row){result.push(row);row='';}for(const char of word){if(row&&f.widthOfTextAtSize(row+char,size)>width){result.push(row);row='';}row+=char;}}result.push(row);}return result;
   };
-  const newPage=()=>{page=pdf.addPage([W,H]);page.drawRectangle({x:0,y:H-132,width:W,height:132,color:cream});page.drawImage(logo,{x:W-M-84,y:H-112,width:84,height:84});text('BEERPONG ACADEMY e. V.',M,H-31,10,strong);text(title,M,H-56,23,strong);text(subtitle,M,H-94,10,font,muted);page.drawRectangle({x:M,y:H-133,width:48,height:3,color:red});y=H-159;};
+  const newPage=()=>{page=pdf.addPage([W,H]);if(design.id==='legacy'){const logoWidth=166,logoHeight=logoWidth*logo.height/logo.width;page.drawImage(logo,{x:W-M-logoWidth,y:H-25-logoHeight,width:logoWidth,height:logoHeight});page.drawLine({start:{x:M,y:H-132},end:{x:W-M,y:H-132},thickness:.6,color:line});}else{page.drawRectangle({x:0,y:H-132,width:W,height:132,color:cream});page.drawImage(logo,{x:W-M-84,y:H-112,width:84,height:84});}text('BEERPONG ACADEMY e. V.',M,H-31,10,strong);text(title,M,H-56,23,strong);text(subtitle,M,H-94,10,font,muted);page.drawRectangle({x:M,y:H-133,width:48,height:3,color:red});y=H-159;};
   const space=height=>{if(y-height<58)newPage();};
   const paragraph=(value,size=10)=>{for(const row of wrap(value,CW,size)){space(size*1.5);text(row,M,y,size);y-=size*1.5;}y-=8;};
   const heading=value=>{space(38);text(value,M,y,13,strong);y-=25;};

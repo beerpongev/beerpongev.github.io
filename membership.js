@@ -3,6 +3,7 @@ import {annualFee} from './pricing.js';
 import { documentPages,bindDocumentSearch } from './documents.js';
 export const membershipRecipient='beerpongacademy@gmail.com';
 import {configured, saveMembershipPDF} from './firebase.js';
+import {currentDesign} from './themes.js';
 
 const field=(label,name,type='text',attrs='required')=>`<label>${label}<input name="${name}" type="${type}" ${attrs} maxlength="${type==='email'?254:120}"></label>`;
 // Nur der erfolgreiche Abschluss bleibt für diese Seitensitzung im RAM, keine Antragsdaten.
@@ -51,10 +52,10 @@ export function bindMembership({demo=false}={}) {
   const signed={};
   for(const id of ['application','debit']){
     const canvas=document.querySelector(`#signature-${id}`),ctx=canvas.getContext('2d');let last=null,length=0;
-    const clear=()=>{ctx.fillStyle='#fffdf7';ctx.fillRect(0,0,canvas.width,canvas.height);signed[id]=false;length=0;};clear();
+    const clear=()=>{ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);signed[id]=false;length=0;};clear();
     const point=ev=>{const r=canvas.getBoundingClientRect();return{x:(ev.clientX-r.left)*canvas.width/r.width,y:(ev.clientY-r.top)*canvas.height/r.height};};
     canvas.addEventListener('pointerdown',ev=>{ev.preventDefault();canvas.setPointerCapture(ev.pointerId);last=point(ev);});
-    canvas.addEventListener('pointermove',ev=>{if(!last)return;const p=point(ev);ctx.strokeStyle='#011e35';ctx.lineWidth=2.5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();length+=Math.hypot(p.x-last.x,p.y-last.y);signed[id]=length>25;last=p;});
+    canvas.addEventListener('pointermove',ev=>{if(!last)return;const p=point(ev);ctx.strokeStyle=currentDesign().inkHex;ctx.lineWidth=2.5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();length+=Math.hypot(p.x-last.x,p.y-last.y);signed[id]=length>25;last=p;});
     for(const event of ['pointerup','pointercancel'])canvas.addEventListener(event,()=>{last=null;});
     document.querySelector(`[data-signature-clear="${id}"]`).addEventListener('click',clear);
   }

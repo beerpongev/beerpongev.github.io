@@ -1,0 +1,17 @@
+/* Gemeinsame Bedienelemente für beide Designs. */
+:root[data-design=legacy]{--design-ink:#111111;--design-paper:#ffffff;--design-accent:#b01818;--design-line:#dedede}
+:root[data-design=academy]{--design-ink:#011e35;--design-paper:#fdf7e7;--design-accent:#cf0214;--design-line:#dcded5}
+:root[data-design=legacy] [data-design-logo=academy],:root[data-design=academy] [data-design-logo=legacy]{display:none!important}
+.design-switcher{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;flex-basis:100%;width:100%;padding-top:18px;margin-top:8px;border-top:1px solid var(--design-line);font-size:.875rem;letter-spacing:0;color:var(--design-ink)}
+.design-switcher>span{font-weight:750}
+.design-switch-label{display:inline-flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;font-size:.875rem;font-weight:650;line-height:1.4;letter-spacing:0;position:relative}
+.design-switch-label>span:first-child,.design-switch-label>span:last-child{white-space:nowrap}
+.design-switch-input{position:absolute;left:0;top:0;width:100%!important;height:100%!important;min-height:48px!important;opacity:0;margin:0;cursor:pointer;z-index:1}
+.design-switch-track{display:block;width:54px;height:30px;border-radius:20px;border:1px solid var(--design-ink);background:var(--design-ink);position:relative;flex-shrink:0;pointer-events:none}
+.design-switch-track:before{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#ffffff;transition:transform .15s ease}
+.design-switch-input:checked+.design-switch-track{background:var(--design-accent);border-color:var(--design-accent)}
+.design-switch-input:checked+.design-switch-track:before{transform:translateX(24px)}
+.design-switch-input:focus-visible+.design-switch-track{outline:3px solid var(--design-accent);outline-offset:4px}
+select:not([multiple]){appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23616a70' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:14px;padding-right:36px}
+@media(prefers-reduced-motion:reduce){.design-switch-track:before{transition:none}}
+@media print{.design-switcher{display:none}}

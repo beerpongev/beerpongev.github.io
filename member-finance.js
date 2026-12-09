@@ -4,6 +4,7 @@ import {annualFee} from './pricing.js';
 import {escapeHTML as e,localDate} from './ui.js';
 import {euro,fullName,nameKey} from './registration.js';
 import {memberNumber,phoneNumber} from './member-format.js';
+import {MEMBER_EXPORT_FIELDS,DEFAULT_MEMBER_EXPORT_FIELDS,memberDirectoryCSV} from './member-export.js';
 import {DEFAULT_DEBIT_PURPOSE,prepareDebitExport,joinedDate,bankRisk,bankClarificationNeeded,overlappingDebitExports} from './debit-export.js';
 import {contributionStates,contributionMethods,memberContributionYears,contributionPaymentDraft,contributionReviewSnapshot,currentFeeYear,validYear,contributionFor,legacyContribution,normalizeContribution,amountCents,readBankCSV,suggestBankColumns,bankRows,paymentSuggestions,bankKind} from './contributions.js';
 const statusTag=c=>`<span class="contribution-tag contribution-${c.status}">${e(contributionStates[c.status])}</span>`;
@@ -11,11 +12,11 @@ const input=(label,name,value='',type='text',extra='')=>`<label>${label}<input n
 const bankLabels={date:'Buchungsdatum',amount:'Betrag',name:'Name der Gegenpartei',iban:'IBAN der Gegenpartei',purpose:'Verwendungszweck',reference:'Buchungsreferenz',currency:'Währung',bookingText:'Buchungstext',mandate:'Mandatsreferenz',original:'Ursprungsbetrag der Rücklastschrift',info:'Buchungsstatus'};
 /** Sämtliche privaten Daten nur im RAM und in der geöffneten Vorstandssicht halten. */
 export function createMemberFinance(ctx){
- let billing=false,editorGeneration=0,requestedMember='',workflow=null;
+ let billing=false,editorGeneration=0,requestedMember='',workflow=null,exportForm=null;
  let root=null,year=currentFeeYear(),entries=[],stop=()=>{},generation=0,selection=new Set(),csv=null,bankPreview=[],lastQuery='',debitPreview=null,bankReturns=[],exporting=false;
  const api=()=>ctx.backend(),members=()=>ctx.members(),allowed=()=>ctx.isBoard();
  const current=m=>contributionFor(m,year,entries),active=g=>g===generation&&root?.isConnected&&allowed();
- function clear(){generation++;editorGeneration++;stop();stop=()=>{};workflow?.clear();workflow=null;root=null;entries=[];selection.clear();csv=null;bankPreview=[];lastQuery='';debitPreview=null;bankReturns=[];requestedMember='';}
+ function clear(){generation++;editorGeneration++;stop();stop=()=>{};workflow?.clear();workflow=null;if(exportForm?.isConnected){ctx.closeDialog();exportForm.remove();}exportForm=null;root=null;entries=[];selection.clear();csv=null;bankPreview=[];lastQuery='';debitPreview=null;bankReturns=[];requestedMember='';}
  function isBankUnclear(id){const m=members().find(m=>m.id===id);return !!m&&bankRisk(m,bankReturns);}
  function needsBankClarification(id){return bankClarificationNeeded(members().find(m=>m.id===id),bankReturns);}
  async function refreshBankRisks(){const g=generation,rows=await api().listBankReturnRisks();if(active(g)){bankReturns=rows;paint();}}
@@ -28,6 +29,7 @@ export function createMemberFinance(ctx){
   const modes=document.createElement('div');modes.className='member-view-tabs';modes.innerHTML='<button class="button light" id="member-directory-mode">Mitgliederliste</button><button class="button light" id="member-billing-mode">Jahresabrechnung</button><button type="button" class="text-button" id="member-bank-tools">Bank & Sammelaktionen</button>';target.prepend(modes);
   const setMode=value=>{billing=value;if(!billing){const url=new URL(location.href);url.searchParams.delete('filter');history.replaceState({},'',url);}root.classList.toggle('member-directory',!billing);for(const id of ['member-fee-year','member-payment'])root.querySelector('#'+id).parentElement.hidden=!billing;root.querySelector('.contribution-tools').hidden=!billing;root.querySelector('#member-payment').value='all';root.querySelector('#member-sort').value='name';selection.clear();if(billing)void watch();else{stop();stop=()=>{};entries=[];}paint();};
   modes.querySelector('#member-directory-mode').onclick=()=>setMode(false);modes.querySelector('#member-billing-mode').onclick=()=>setMode(true);
+  const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='button light';exportButton.id='member-export-open';exportButton.textContent='CSV exportieren';exportButton.onclick=exportMembers;modes.append(exportButton);
   root.classList.toggle('member-directory',!billing);for(const id of ['member-fee-year','member-payment'])root.querySelector('#'+id).parentElement.hidden=!billing;root.querySelector('.contribution-tools').hidden=!billing;
   for(const id of ['member-active','member-payment','member-sort'])target.querySelector('#'+id).addEventListener('change',()=>{selection.clear();paint();});
   target.querySelector('#member-fee-year').addEventListener('change',ev=>{if(root.classList.contains('registry-busy')){ev.target.value=year;return;}const y=ev.target.value;if(!validYear(y)){error(Error('Bitte ein Jahr von 2000 bis 2099 eingeben.'));return;}year=y;root.querySelector('#annual-fee-amount').textContent=euro(annualFee(year));selection.clear();bankPreview=[];void workflow?.setBankRows([]);root.querySelector('#bank-preview').innerHTML='';root.querySelector('#registry-editor').innerHTML='';void watch();paint();});
@@ -49,6 +51,19 @@ export function createMemberFinance(ctx){
   void refreshExports();
   requestedMember=new URL(location.href).searchParams.get('mitglied')??'';
   target.querySelector('#bank-csv-file').onchange=loadCSV;const search=root.querySelector('#registry-search').parentElement;modes.after(search);root.append(target.querySelector('.contribution-tools'));modes.querySelector('#member-bank-tools').onclick=()=>{setMode(true);const tools=root.querySelector('.contribution-tools');tools.open=true;tools.scrollIntoView({block:'start'});tools.querySelector('summary').focus();};if(billing)void watch();void refreshBankRisks().catch(error);
+ }
+ function exportMembers(){
+  if(!root||!allowed()||root.classList.contains('registry-busy'))return;const g=generation;
+  const groups=[...new Set(MEMBER_EXPORT_FIELDS.map(f=>f.group))];
+  const fields=group=>'<fieldset><legend>'+e(group)+'</legend><div class="form-columns">'+MEMBER_EXPORT_FIELDS.filter(f=>f.group===group).map(f=>'<label class="checkbox-label"><input type="checkbox" name="column" value="'+e(f.key)+'" '+(DEFAULT_MEMBER_EXPORT_FIELDS.includes(f.key)?'checked':'')+'>'+e(f.label)+'</label>').join('')+'</div></fieldset>';
+  ctx.dialog('Mitglieder als CSV exportieren','<form id="member-export-form" class="form-stack"><label>Welche Mitglieder?<select name="scope"><option value="visible">Aktuelle Treffer (Suche und Filter)</option><option value="active">Alle aktiven Mitglieder</option><option value="all">Alle Mitglieder einschließlich ehemaliger Mitglieder</option></select></label>'+groups.slice(0,2).map(fields).join('')+'<details><summary>Bankdaten und interne Hinweise auswählen</summary>'+fields(groups[2])+'</details><button type="button" class="text-button" data-export-default>Standardauswahl: Vorname, Nachname, E-Mail</button><p class="legend" data-export-count role="status" aria-live="polite"></p><p class="form-error" data-export-error role="alert" hidden></p><div class="admin-actions"><button class="button" type="submit">CSV herunterladen</button><button type="button" class="button light" data-action="close">Abbrechen</button></div></form>');
+  const form=document.querySelector('#member-export-form');exportForm=form;
+  const columns=()=>[...form.querySelectorAll('[name="column"]:checked')].map(c=>c.value);
+  const rows=()=>form.elements.scope.value==='visible'?filtered():members().filter(m=>form.elements.scope.value==='all'||m.active).slice().sort((a,b)=>a.lastName.localeCompare(b.lastName,'de')||a.firstName.localeCompare(b.firstName,'de'));
+  const alive=()=>active(g)&&form.isConnected;
+  function update(){if(!alive())return;const count=rows().length,n=columns().length;form.querySelector('[data-export-count]').textContent=count+' Mitglieder · '+n+' Spalten. Eine Kopfzeile, danach direkt die Daten.';form.querySelector('[type="submit"]').disabled=!count||!n;}
+  form.addEventListener('change',update);form.querySelector('[data-export-default]').onclick=()=>{form.querySelectorAll('[name="column"]').forEach(c=>c.checked=DEFAULT_MEMBER_EXPORT_FIELDS.includes(c.value));update();};
+  form.onsubmit=event=>{event.preventDefault();if(!alive()||root.classList.contains('registry-busy'))return;const error=form.querySelector('[data-export-error]');error.hidden=true;try{const selected=rows();if(!selected.length)throw Error('Keine Mitglieder für diese Auswahl vorhanden.');const text=memberDirectoryCSV(selected.map(m=>({...m,bankStatus:needsBankClarification(m.id)?'unclear':'ok'})),columns()),url=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='Mitglieder-'+localDate()+'.csv';document.body.append(link);try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}ctx.closeDialog();ctx.toast('CSV mit '+selected.length+' Mitgliedern erstellt.');}catch(err){if(alive()){error.textContent=err.message??String(err);error.hidden=false;}}};update();
  }
  function filtered(){
   const query=nameKey(root.querySelector('#registry-search').value),a=root.querySelector('#member-active').value,p=billing?root.querySelector('#member-payment').value:'all',sort=root.querySelector('#member-sort').value;

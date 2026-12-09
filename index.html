@@ -1,26 +1,34 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-design="legacy">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#011e35">
+  <meta name="theme-color" content="#ffffff" data-design-browser-color>
   <meta name="description" content="Beerpong Academy e.V. – unser Verein, kommende Turniere, Ergebnisse und Mitgliedschaft. Nächstes Turnier: 2. Januar 2027 im DGH Stöckte.">
-  <link rel="manifest" href="manifest.json">
-  <link rel="icon" type="image/png" href="icons/academy-32.png">
-  <link rel="apple-touch-icon" href="icons/academy-192.png">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="responsive.css">
-  <link rel="stylesheet" href="club.css">
-  <link rel="stylesheet" href="registration.css">
-  <link rel="stylesheet" href="club-features.css">
+  <link rel="manifest" href="manifest.json" data-design-manifest>
+  <link rel="icon" type="image/png" href="icons/legacy-32.png" data-design-icon>
+  <link rel="apple-touch-icon" href="icons/legacy-192.png" data-design-touch-icon>
+  <link rel="stylesheet" href="style.css" data-design-style="academy" media="not all">
+  <link rel="stylesheet" href="responsive.css" data-design-style="academy" media="not all">
+  <link rel="stylesheet" href="club.css" data-design-style="academy" media="not all">
+  <link rel="stylesheet" href="registration.css" data-design-style="academy" media="not all">
+  <link rel="stylesheet" href="club-features.css" data-design-style="academy" media="not all">
+  <link rel="stylesheet" href="themes/legacy/style.css" data-design-style="legacy">
+  <link rel="stylesheet" href="themes/legacy/responsive.css" data-design-style="legacy">
+  <link rel="stylesheet" href="themes/legacy/club.css" data-design-style="legacy">
+  <link rel="stylesheet" href="themes/legacy/registration.css" data-design-style="legacy">
+  <link rel="stylesheet" href="themes/legacy/club-features.css" data-design-style="legacy">
+  <link rel="stylesheet" href="themes/legacy/legacy-brand.css" data-design-style="legacy">
+  <link rel="stylesheet" href="theme-switch.css">
+  <script src="theme-bootstrap.js"></script>
   <title>BEERPONG · Beerpong Academy</title>
 </head>
 <body>
   <a class="skip" href="#main">Zum Inhalt</a>
   <header class="masthead">
     <div class="topbar wrap">
-      <a class="brand" href="./" aria-label="Beerpong Startseite"><img src="icons/academy-512.png" alt="Beerpong Academy e. V." width="64" height="64"></a>
-      <div class="account"><div class="header-status"><span id="connection" class="connection" role="status">Wird geladen …</span><span id="phase-badge" class="phase-pill" role="status" aria-label="Turnierphase" hidden></span></div><button class="button ghost" id="login-button" data-action="login">Anmelden ↗</button></div>
+      <a class="brand" href="./" aria-label="Beerpong Startseite"><img data-design-logo="legacy" src="brand/legacy/logo.svg" alt="Beerpong Academy e. V. – Hamburger Skyline" width="3416" height="1360"><img data-design-logo="academy" src="icons/academy-512.png" alt="Beerpong Academy e. V." width="512" height="512"></a>
+      <div class="account"><div class="header-status"><span id="connection" class="connection" role="status">Wird geladen …</span><span id="phase-badge" class="phase-pill" role="status" aria-label="Turnierphase" hidden></span></div><button class="button ghost" id="login-button" data-action="login">Anmelden</button></div>
     </div>
   </header>
   <div id="mode-banner" class="mode-banner" hidden></div>
@@ -31,7 +39,7 @@
   <nav id="tournament-navigation" class="wrap tournament-navigation" aria-label="Spielplanbereiche" hidden><button data-view="overview">Übersicht</button><button data-view="groups">Gruppen</button><button data-view="bracket">KO-Baum</button><button data-view="games" id="archive-games-tab" hidden>Alle Ergebnisse</button><button data-view="teams">Teams</button></nav>
   <aside id="player-callout" class="player-callout" role="status" aria-live="polite" aria-atomic="true" hidden></aside>
   <main id="main" class="wrap" tabindex="-1"><div class="empty"><p class="eyebrow">GLEICH GEHT’S LOS</p><h2>Der Turnierplan wird geladen.</h2></div></main>
-<footer class="wrap footer"><span>BEERPONG ACADEMY e. V. <b>★</b> BEERPONG</span><div><button data-action="rules" class="text-button">So wird gewertet</button><button data-view="imprint" class="text-button">Impressum & Kontakt</button><button data-view="privacy" class="text-button">Datenschutz</button><span id="app-version" class="legend">Version 12.35</span><button data-action="install" class="text-button">App installieren</button></div></footer>
+<footer class="wrap footer"><span>BEERPONG ACADEMY e. V. <b>★</b> BEERPONG</span><div><button data-action="rules" class="text-button">So wird gewertet</button><button data-view="imprint" class="text-button">Impressum & Kontakt</button><button data-view="privacy" class="text-button">Datenschutz</button><span id="app-version" class="legend">Version 12.37</span><button data-action="install" class="text-button">App installieren</button></div><section class="design-switcher" aria-label="Darstellung auswählen"><span>Alternatives Design</span><label class="design-switch-label"><span>Aus</span><input id="design-switch" class="design-switch-input" data-design-switch type="checkbox" role="switch" aria-label="Alternatives Design" aria-checked="false"><span class="design-switch-track" aria-hidden="true"></span><span>Ein</span></label></section></footer>
   <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <noscript>Bitte JavaScript aktivieren, um Spielpläne und Live-Ergebnisse zu sehen.</noscript>
