@@ -139,11 +139,11 @@ function mountMemberMatching(form,players,getMembers){
 }
 /** Private Daten nur im RAM der gerade geöffneten Vorstandssicht. */
 export function createRegistryManagement(ctx){
- let members=[],membersLoaded=false,entries=[],invitations=[],accounts=null,stop=()=>{},generation=0,root=null,eventId='',mode='',editorOrigin=null;
+ let members=[],membersLoaded=false,entriesLoaded=false,entries=[],invitations=[],accounts=null,stop=()=>{},generation=0,root=null,eventId='',mode='',editorOrigin=null;
  const actionFeedback=new Map();
  const api=()=>ctx.backend(),allowed=()=>ctx.isBoard();
  const finance=createMemberFinance({...ctx,members:()=>members,refreshMembers:async()=>{if(ctx.demo())members=await api().listMembers();}});
- function clear(){generation++;stop();stop=()=>{};finance.clear();actionFeedback.clear();members=[];membersLoaded=false;entries=[];invitations=[];accounts=null;root=null;editorOrigin=null;}
+ function clear(){generation++;stop();stop=()=>{};finance.clear();actionFeedback.clear();members=[];membersLoaded=false;entriesLoaded=false;entries=[];invitations=[];accounts=null;root=null;editorOrigin=null;}
  const error=err=>{if(root&&allowed()){const el=root.querySelector('.registry-error');el.textContent=err.message??String(err);el.hidden=false;}};
  const cancellationNotice=result=>result.teamRemoval==='shared'?'Absage erfasst. Das Spielplanteam gehört auch zu einer anderen aktiven Anmeldung und wurde deshalb erhalten. Bitte die Zuordnung prüfen.':result.teamRemoval==='removed'?'Absage erfasst. Das Team wurde aus dem Spielplan entfernt. Warteliste bitte prüfen.':result.teamRemoval==='retained'?'Absage erfasst. Das Spielplanteam bleibt für bestehende Spiele oder im geschützten Spielplan erhalten. Bitte den weiteren Turnierablauf prüfen.':'Absage erfasst. Kein Spielplanteam mehr vorhanden. Warteliste bitte prüfen.';
  function cancellationQuestion(row){return 'Absage von „'+row.teamName+'“ erfassen?'+(row.teamId?'\n\n'+(ctx.phase?.()==='setup'?'Das zugeordnete Team wird vor Turnierbeginn auch aus dem Spielplan entfernt.':'Vor Turnierbeginn wird das zugeordnete Team auch aus dem Spielplan entfernt. Ein bereits gestarteter Spielplan bleibt erhalten.'):'')+'\n\nAnmeldung und Zahlungsangaben bleiben erhalten. Ein frei werdender Platz wird erst nach deiner Bestätigung an die Warteliste vergeben.';}
@@ -164,15 +164,16 @@ export function createRegistryManagement(ctx){
   if(kind==='members'){root.querySelector('#registry-search').placeholder='Name, Mitgliedsnummer, E-Mail oder Telefon …';finance.mount(root);}
   if(kind!=='members')mountRegistrationControls(actionResult);
   try{
-   if(ctx.demo()){members=await api().listMembers();membersLoaded=true;entries=await api().listRegistrations(id);paint();}
+   if(ctx.demo()){members=await api().listMembers();membersLoaded=true;entries=await api().listRegistrations(id);entriesLoaded=true;paint();}
    else{
-    const cancel=await api().watchPrivateRegistry(id,{onEntries:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){entries=rows;paint();}},onMembers:rows=>{if(g===generation&&allowed()){members=rows;membersLoaded=true;paint();}},onAccounts:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){accounts=rows;paintList();}},onInvitations:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){invitations=rows;paintList();}},onError:err=>{if(g===generation)error(err);}});
+    const cancel=await api().watchPrivateRegistry(id,{onEntries:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){entries=rows;entriesLoaded=true;paint();}},onMembers:rows=>{if(g===generation&&allowed()){members=rows;membersLoaded=true;paint();}},onAccounts:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){accounts=rows;paintList();}},onInvitations:kind==='members'?undefined:rows=>{if(g===generation&&allowed()){invitations=rows;paintList();}},onError:err=>{if(g===generation)error(err);}});
     if(g!==generation||!allowed())cancel();else stop=cancel;
    }
   }catch(err){if(g===generation)error(err);}
  }
  /** Laufende Bearbeitung zuerst; selten benötigte Verwaltung bleibt am Listenende. */
  function mountRegistrationControls(actionResult){
+  const paymentTotal=document.createElement('section');paymentTotal.id='registration-payment-total';paymentTotal.className='registration-payment-total';paymentTotal.setAttribute('role','status');paymentTotal.setAttribute('aria-label','Zahlungseingänge für das ausgewählte Turnier');paymentTotal.textContent='Zahlungen werden geladen …';root.querySelector('.registry-toolbar').after(paymentTotal);
   const search=root.querySelector('#registry-search').parentElement,filters=document.createElement('div');filters.className='registration-filters';search.before(filters);filters.append(search);
   const label=document.createElement('label');label.className='registry-search';label.innerHTML='Filter<select id="registry-filter"><option value="all">Alle Anmeldungen</option><option value="transfer-open">Teamübernahme offen / prüfen</option><option value="invitation-review">Kontoeinladungen fehlgeschlagen</option><option value="cancel-payment">Zahlung nach Absage prüfen</option><option value="pending-transfer">Noch in den Spielplan übernehmen</option><option value="included">Im Turnier aufgenommen</option><option value="transfer-review">Spielplan-Zuordnung prüfen</option><option value="email">Persönliche E-Mail fehlt</option><option value="unverified">Mitgliedsabgleich offen</option><option value="unpaid">Zahlung offen</option><option value="paid">Vollständig bezahlt</option><option value="duplicates">Mögliche Dubletten</option><option value="waitlist">Warteliste</option></select>';filters.append(label);
   const select=label.querySelector('select'),requested=new URL(location.href).searchParams.get('filter')??'all';select.value=[...select.options].some(o=>o.value===requested)?requested:'all';select.addEventListener('change',paintList);
@@ -201,6 +202,8 @@ export function createRegistryManagement(ctx){
   if(mode==='members'){
    finance.paint();return;
   }
+  const paymentTotal=root.querySelector('#registration-payment-total');
+  if(paymentTotal&&entriesLoaded){const paid=entries.reduce((sum,row)=>sum+(row.paidCents??0),0),cancelled=entries.filter(row=>row.status==='cancelled').reduce((sum,row)=>sum+(row.paidCents??0),0),html='<span>Bisher gezahlt</span><strong>'+euro(paid)+'</strong><small>Alle Anmeldungen · unabhängig von Suche und Filter'+(cancelled?' · davon '+euro(cancelled)+' bei Absagen':'')+'</small>';if(paymentTotal.innerHTML!==html)paymentTotal.innerHTML=html;}
   const filter=root.querySelector('#registry-filter')?.value??'all',duplicates=duplicateEntries(entries);
   const teams=ctx.teams?.()??null,transfer=r=>registrationTransferStatus(r,teams);
   const failedEntries=new Set(boardInvitationIssues({members,accounts,groups:[{id:eventId,rows:entries,invitations}]}).map(r=>r.entryId));

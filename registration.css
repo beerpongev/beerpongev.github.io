@@ -87,3 +87,6 @@
 .registry-editor .ledger-main>label{margin:0}.registry-editor .ledger-main .checkbox-label{align-items:center}.ledger-main .checkbox-label input{width:23px;height:23px}.ledger-year>details{margin-top:4px}
 .ledger-year details{margin-top:10px}.ledger-year textarea{margin-top:6px}.ledger-main p{margin:0;overflow-wrap:anywhere}.ledger-year .form-columns{margin:12px 0}
 @media(max-width:760px){.ledger-head{display:none}.ledger-main{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ledger-year-title{grid-column:1/-1}.ledger-year{padding:16px 12px}.ledger-status{grid-column:2}.ledger-balance{grid-column:1}}
+
+.registration-payment-total{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin:0 0 18px;padding:14px 18px;background:var(--white,#fff);border:1px solid var(--line,#ddd);border-radius:var(--radius,10px);min-width:0}
+.registration-payment-total>span{font-size:.85rem;font-weight:700}.registration-payment-total>strong{font-size:1.6rem;line-height:1.3;overflow-wrap:anywhere;max-width:100%}.registration-payment-total>small{flex-basis:100%;font-size:.7rem;line-height:1.5;color:var(--muted,#626262)}
