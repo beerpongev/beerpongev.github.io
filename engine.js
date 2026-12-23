@@ -13,14 +13,37 @@ export function emptyTournament() {
 }
 
 export function validateTeams(teams) {
-  assert(teams.length === 32, "Es werden genau 32 Teams benötigt.");
-  assert(new Set(teams.map(t => t.id)).size === 32, "Team-IDs müssen eindeutig sein.");
-  assert(new Set(teams.map(t => t.name.trim().toLocaleLowerCase("de"))).size === 32, "Teamnamen müssen eindeutig sein.");
+  assert(teams.length >= 24 && teams.length <= 32, "Für acht Gruppen werden 24 bis 32 Teams benötigt (drei oder vier pro Gruppe).");
+  assert(new Set(teams.map(t => t.id)).size === teams.length, "Team-IDs müssen eindeutig sein.");
+  assert(new Set(teams.map(t => t.name.trim().toLocaleLowerCase("de"))).size === teams.length, "Teamnamen müssen eindeutig sein.");
   for (const t of teams) {
     assert(t.name.trim() && t.name.length <= 60 && t.p1.trim() && t.p2.trim() && t.p1.length <= 60 && t.p2.length <= 60, "Jedes Team braucht einen Namen und zwei Personen (je maximal 60 Zeichen).");
     assert(GROUPS.includes(t.group), "Ungültige Gruppe.");
   }
-  assert(GROUPS.every(g => teams.filter(t => t.group === g).length === 4), "Jede Gruppe muss genau vier Teams enthalten.");
+  const invalid = GROUPS.filter(g => ![3,4].includes(teams.filter(t => t.group === g).length));
+  assert(!invalid.length, "Jede Gruppe braucht drei oder vier Teams. Bitte prüfen: " + invalid.map(g => g + " (" + teams.filter(t => t.group === g).length + ")").join(", ") + ".");
+}
+
+/** Geplante Spielzahlen für Dreier-/Vierergruppen; KO bleibt bei 16 Spielen. */
+export function groupMatchCount(state, group) {
+  const count = state.teams.filter(t => t.group === group).length;
+  return count * (count - 1) / 2;
+}
+export function tournamentMatchCount(state) {
+  const count = state.teams.length;
+  return count >= 24 && count <= 32 ? 3 * count - 32 : null;
+}
+/** Gleichmäßige Auslosung ohne gesetzte Gruppenköpfe, nur vor Turnierbeginn. */
+export function drawGroups(state) {
+  assert(state.phase === "setup", "Gruppen können nur vor Turnierbeginn ausgelost werden.");
+  assert(state.teams.length >= 24 && state.teams.length <= 32, "Die Auslosung benötigt 24 bis 32 Teams.");
+  const s = clone(state), order = [...s.teams];
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  order.forEach((team,i) => { team.group = GROUPS[i % GROUPS.length]; });
+  return s;
 }
 
 export function startGroups(state) {
@@ -32,14 +55,16 @@ export function startGroups(state) {
   s.dispatchEvents = [];
   addEvent(s,{type:'phase',phase:'group',tables:s.activeTableCount});
   for(const p of pendingPlans)addEvent(s,{type:'plan',id:p.id,count:p.count,when:p.when});
-  // Drei Runden, jedes Team einmal je Runde, insgesamt 48 Gruppenspiele.
+  // Gleiche Paarungsfolge wie bisher; bei Dreiergruppen entfällt das fehlende vierte Team.
   const pairs = [[[0,3],[1,2]], [[0,2],[3,1]], [[0,1],[2,3]]];
   let order = 0;
+  const groupOrders = Object.fromEntries(GROUPS.map(g => [g,0]));
   pairs.forEach((round, ri) => GROUPS.forEach(group => {
     const teams = s.teams.filter(t => t.group === group);
     round.forEach(([a,b], pi) => {
+      if (!teams[a] || !teams[b]) return;
       const id = `g-${group}-${ri + 1}-${pi + 1}`;
-      s.matches[id] = { id, phase: "group", group, round: ri + 1, a: teams[a].id, b: teams[b].id, table: 0, status: "queued", queue: order, order: order++, label: `Gruppe ${group} · Spiel ${ri * 2 + pi + 1}` };
+      s.matches[id] = { id, phase: "group", group, round: ri + 1, a: teams[a].id, b: teams[b].id, table: 0, status: "queued", queue: order, order: order++, label: `Gruppe ${group} · Spiel ${++groupOrders[group]}` };
     });
   }));
   return s;
@@ -121,10 +146,10 @@ export function decideGroup(state, group, order, reason) {
   assert(state.phase === "group", "Entscheidungen sind nur in der Gruppenphase möglich.");
   assert(phaseMatches(state,"group").filter(m => m.group === group).every(m => state.results[m.id]), "Zuerst alle Spiele dieser Gruppe abschließen.");
   const rows = standings({ ...state, decisions: {} }, group);
-  assert(order.length === 4 && new Set(order).size === 4 && order.every(id => rows.some(t => t.id === id)), "Bitte alle vier Teams genau einmal auswählen.");
+  assert([3,4].includes(rows.length) && order.length === rows.length && new Set(order).size === rows.length && order.every(id => rows.some(t => t.id === id)), "Bitte alle Teams dieser Gruppe genau einmal auswählen.");
   assert(reason.trim().length >= 3 && reason.length <= 200, "Bitte eine Begründung mit 3 bis 200 Zeichen eintragen.");
   const arranged = order.map(id => rows.find(t => t.id === id));
-  for (let i = 0; i < 4; i++) assert(arranged[i].tieKey === rows[i].tieKey, "Nur vollständig gleichplatzierte Teams dürfen umgeordnet werden.");
+  for (let i = 0; i < rows.length; i++) assert(arranged[i].tieKey === rows[i].tieKey, "Nur vollständig gleichplatzierte Teams dürfen umgeordnet werden.");
   const s = clone(state); s.decisions[group] = { order, reason: reason.trim() }; return s;
 }
 

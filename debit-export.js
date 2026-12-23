@@ -35,11 +35,15 @@ export function combinedDebitPurpose(value,years){
  if(!base||purpose.length>140||/[\r\n\x00-\x1f]/.test(base)||/^[=+@-]/.test(base))throw Error('Verwendungszweck einschließlich aller Beitragsjahre darf höchstens 140 Zeichen haben.');return purpose;
 }
 /** Ein Mitglied pro Bankzeile, mit getrennt nachvollziehbaren offenen Jahresbeträgen. */
-export function prepareCombinedDebitExport({members,byYear={},from,to,purpose=DEFAULT_DEBIT_PURPOSE,includeFormer=false,returns=[]}){
+export function prepareCombinedDebitExport({members,byYear={},from,to,purpose=DEFAULT_DEBIT_PURPOSE,includeFormer=false,returns=[],selectedIds=null}){
  if(!validYear(from)||!validYear(to)||+from>+to||+to-+from>30)throw Error('Bitte einen Zeitraum von höchstens 31 Jahren wählen.');
+ if(selectedIds!==null&&(!Array.isArray(selectedIds)||selectedIds.some(id=>typeof id!=='string'||!id)))throw Error('Ungültige Mitgliederauswahl.');
+ const chosen=selectedIds===null?null:new Set(selectedIds);
+ if(chosen&&[...chosen].some(id=>!members.some(m=>m.id===id)))throw Error('Ein ausgewähltes Mitglied ist nicht mehr vorhanden. Bitte die Auswahl neu laden.');
  const ids=new Set(),rows=[],issues=[],skipped=[],mandates=new Map(),states=[];
  for(const source of members.slice().sort((a,b)=>a.firstName.localeCompare(b.firstName,'de')||a.lastName.localeCompare(b.lastName,'de'))){
   if(!source.id||ids.has(source.id))throw Error('Mitgliedskennungen fehlen oder sind doppelt.');ids.add(source.id);
+  if(chosen&&!chosen.has(source.id))continue;
   const m={...source,bankStatus:bankRisk(source,returns)?'unclear':source.bankStatus};
   if(!m.active&&!includeFormer){skipped.push({id:m.id,name:fullName(m),reason:'Ehemaliges Mitglied'});continue;}
   const annual=[],errors=[];
@@ -61,7 +65,7 @@ export function prepareCombinedDebitExport({members,byYear={},from,to,purpose=DE
  const duplicates=new Set([...mandates.values()].filter(ids=>ids.length>1).flat());
  const valid=rows.filter(r=>{if(!duplicates.has(r.memberId))return true;issues.push({id:r.memberId,name:r.memberName,errors:['Mandatsreferenz ist bei mehreren Mitgliedern in der Auswahl vergeben.']});return false;});
  const lines=[SPARKASSE_COLUMNS.join(';'),...valid.map(r=>['SEPA',r.name,'',r.iban,'','',reviewDebitAmount(r.amountCents),r.purpose,r.mandate,dateDE(r.mandateDate)].map(csvCell).join(';'))],csv='\uFEFF'+lines.join('\r\n')+'\r\n';
- return{year:String(to),from:String(from),to:String(to),includeFormer,purpose:combinedDebitPurpose(purpose,[to]).replace(new RegExp(' '+to+'$'),''),rows:valid,issues,skipped,totalCents:valid.reduce((sum,r)=>sum+r.amountCents,0),csv,filename:'Sparkasse_Lastschriften_'+from+'-'+to+'.csv',signature:JSON.stringify({csv,issues,skipped,states,includeFormer})};
+ return{year:String(to),from:String(from),to:String(to),includeFormer,purpose:combinedDebitPurpose(purpose,[to]).replace(new RegExp(' '+to+'$'),''),rows:valid,issues,skipped,totalCents:valid.reduce((sum,r)=>sum+r.amountCents,0),csv,filename:'Sparkasse_Lastschriften_'+from+'-'+to+'.csv',signature:JSON.stringify({csv,issues,skipped,states,includeFormer,selectedIds:chosen?[...chosen].sort():null})};
 }
 const reviewDebitAmount=cents=>(cents/100).toFixed(2).replace('.',',');
 export function debitExportYears(record){return[...new Set(record.items.flatMap(item=>item.years??[record.year]))].sort();}

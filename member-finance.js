@@ -42,7 +42,7 @@ export function createMemberFinance(ctx){
   const toolRoot=target.querySelector('.contribution-tools'),legacy=document.createElement('details');legacy.innerHTML='<summary>Einzeljahr & manuelle Beitragsaktionen</summary>';const oldChildren=[...toolRoot.children].slice(1),separator=oldChildren.findIndex(el=>el.tagName==='HR');for(const child of oldChildren.slice(0,separator))legacy.append(child);toolRoot.querySelector('hr')?.remove();toolRoot.querySelector('summary').after(legacy);
   const workflowRoot=document.createElement('div');legacy.before(workflowRoot);const g=generation;
   const refreshWorkflow=async()=>{await ctx.refreshMembers();await refreshBankRisks();await refreshExports();};
-  mountCombinedDebitExport(workflowRoot,{api,active:()=>active(g),work,refresh:refreshWorkflow});
+  mountCombinedDebitExport(workflowRoot,{api,active:()=>active(g),work,refresh:refreshWorkflow,selectedIds:()=>[...selection]});
   const bankMatches=document.createElement('div');bankMatches.id='workflow-bank-matches';toolRoot.querySelector('#bank-preview').before(bankMatches);
   workflow=createDebitWorkflowUI({api,active:()=>active(g),work,refresh:refreshWorkflow,toast:ctx.toast});workflow.mount(workflowRoot,bankMatches);
   const runHistory=document.createElement('details');runHistory.innerHTML='<summary>Gespeicherte Exporte & unterbrochene Vorbereitungen</summary>';runHistory.append(toolRoot.querySelector('#debit-export-history'));workflowRoot.append(runHistory);

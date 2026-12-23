@@ -46,6 +46,6 @@ export function validateBackup(parsed) {
   }
   if(Object.keys(s.results).some(id=>!s.dispatchEvents.some(ev=>ev.type==='score'&&ev.id===id)))throw new Error('Die Sicherung enthält unvollständige Tischereignisse.');
   if(s.phase==='complete'&&(!s.results['final-1']||!s.results['bronze-1']))throw new Error('Finalergebnisse fehlen.');
-  for(const [group,d] of Object.entries(s.decisions))if(!E.GROUPS.includes(group)||!d||!Array.isArray(d.order)||d.order.length!==4||new Set(d.order).size!==4||d.order.some(id=>!s.teams.some(t=>t.id===id&&t.group===group))||typeof d.reason!=='string')throw new Error('Ungültige Gruppenentscheidung.');
+  for(const [group,d] of Object.entries(s.decisions))if(!E.GROUPS.includes(group)||!d||!Array.isArray(d.order)||![3,4].includes(d.order.length)||d.order.length!==s.teams.filter(t=>t.group===group).length||new Set(d.order).size!==d.order.length||d.order.some(id=>!s.teams.some(t=>t.id===id&&t.group===group))||typeof d.reason!=='string')throw new Error('Ungültige Gruppenentscheidung.');
   return s;
 }
