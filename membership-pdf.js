@@ -3,6 +3,7 @@ import { PDFDocument, rgb } from './vendor/pdf-lib.esm.min.js';
 import fontkit from './vendor/fontkit.es.min.js';
 import {annualFee} from './pricing.js';
 import {currentDesign,designById} from './themes.js';
+import {normalizeMembershipDeclarations,STORAGE_ACKNOWLEDGEMENT,WHATSAPP_YES,WHATSAPP_NO} from './membership-notices.js';
 
 const W=595.28,H=841.89,M=44,CW=W-2*M;
 let fonts;const logos=new Map();
@@ -13,6 +14,7 @@ export function membershipFilename(data){return 'Mitgliedsantrag-'+[data.firstNa
 
 export async function createMembershipPDF(data,signatures){
   // Das beim Start gewählte Design bleibt für das gesamte Dokument konsistent.
+  const declarations=normalizeMembershipDeclarations(data.declarations);
   const design=currentDesign(),colors=design.pdf,ink=rgb(...colors.ink),muted=rgb(...colors.muted),red=rgb(...colors.accent),cream=rgb(...colors.surface),line=rgb(...colors.line);
   const fee=new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(annualFee((data.requestedJoined||data.applicationDate).slice(0,4))/100);
   const [regular,bold,logoBytes]=await preloadMembershipPDF(design.id);
@@ -60,6 +62,18 @@ export async function createMembershipPDF(data,signatures){
   paragraph('Die Einzugsermächtigung kann jederzeit schriftlich widerrufen werden. Bei fehlender Deckung des Kontos besteht seitens des kontoführenden Kreditinstituts keine Verpflichtung zur Einlösung. Entstehende Gebühren gehen zu meinen Lasten.');
   paragraph('Ich bestätige die Einzugsermächtigung und unterschreibe als Kontoinhaber.');
   await signature('Unterschrift zur Einzugsermächtigung',data.debitPlace,data.debitDate,signatures.debit);
+  if(declarations){
+    title='Datenschutz';subtitle='Bestätigungen zum Mitgliedsantrag · Textversion '+declarations.version;newPage();
+    heading('05  Online-Speicherung');
+    paragraph('Kenntnisnahme ausdrücklich bestätigt: '+STORAGE_ACKNOWLEDGEMENT);
+    for(const section of declarations.privacyText.split('\n\n'))paragraph(section,9);
+    title='Kommunikation';subtitle='WhatsApp-Auswahl zum Mitgliedsantrag · Textversion '+declarations.version;newPage();
+    heading('06  Freiwillige WhatsApp-Einladung');
+    paragraph(declarations.whatsappChoice==='yes'?WHATSAPP_YES:WHATSAPP_NO,11);
+    paragraph(declarations.whatsappText,9);
+    paragraph('Datenschutzhinweise von WhatsApp: https://www.whatsapp.com/legal/privacy-policy-eea',9);
+    paragraph('Die Auswahl wurde mit diesem Online-Antrag abgegeben. Das tatsächliche Eingangsdatum wird bei der Übermittlung serverseitig am Antrag gespeichert. Die ursprüngliche Erklärung dokumentiert keine späteren Widerrufe.');
+  }
   const pages=pdf.getPages();pages.forEach((p,i)=>{page=p;page.drawLine({start:{x:M,y:43},end:{x:W-M,y:43},thickness:.6,color:line});text('Beerpong Academy e. V. · beerpongacademy@gmail.com',M,33,8,font,muted);const label=`${i+1} / ${pages.length}`;text(label,W-M-font.widthOfTextAtSize(label,8),33,8,font,muted);});
   return pdf.save();
 }

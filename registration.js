@@ -1,5 +1,6 @@
 /** Reine Datenlogik für Anmeldung und private Mitgliederverwaltung. Beträge in Cent. */
 import {memberNumber,phoneNumber} from './member-format.js';
+import {normalizeMembershipDeclarations} from './membership-notices.js';
 import {DEFAULT_PRICES,normalizePrices,getActivePrices} from './pricing.js';
 import {joinedDate,validDate} from './dates.js';
 export const euro=cents=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(cents/100);
@@ -63,10 +64,11 @@ export function normalizeProfileChange(data){
  return values;
 }
 export function memberProfile(member,revision=0){const m=normalizeMember(member);return{memberId:member.id,number:m.number,active:m.active,...profileValues(m),revision};}
-export function normalizeApplication(data){
+export function normalizeApplication(data,{requireDeclarations=false}={}){
  const keys=['firstName','lastName','birthDate','occupation','street','postalCode','city','email','phone','applicationPlace','applicationDate','accountHolder','bank','iban','debitPlace','debitDate'];
  const result=Object.fromEntries(keys.map(k=>[k,text(data[k],{email:254,phone:80,firstName:60,lastName:60,postalCode:20,birthDate:10,applicationDate:10,debitDate:10,iban:80}[k]??120)]));
  if(data.requestedJoined){need(validDate(data.requestedJoined),'Bitte ein gültiges gewünschtes Eintrittsdatum eingeben.');result.requestedJoined=data.requestedJoined;}
+ const declarations=normalizeMembershipDeclarations(data.declarations,{required:requireDeclarations});if(declarations)result.declarations=declarations;
  need(result.firstName&&result.lastName,'Vor- und Nachname fehlen.');normalizeContact(result);need(/^\d{4}-\d{2}-\d{2}$/.test(result.birthDate),'Das Geburtsdatum fehlt.');return result;
 }
 export function applicationMember(data,{id,existing,number,joined,applicationId}){

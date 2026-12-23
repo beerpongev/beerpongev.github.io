@@ -128,10 +128,11 @@ export const resetPassword=email=>{liveOnly();return authApi.sendPasswordResetEm
 export async function saveMembershipPDF(bytes, filename, data) {
  liveOnly();if(!db)throw Error('Firebase ist noch nicht verbunden.');
  if(bytes.length>900000)throw Error('Der Antrag ist zu groß (maximal 900 KB).');
+ const applicationData=normalizeApplication(data,{requireDeclarations:true});
  if(!auth.currentUser)await authApi.signInAnonymously(auth);
  const id=crypto.randomUUID(),owner=auth.currentUser.uid;
  await api.runTransaction(db,async tx=>{
-  tx.set(api.doc(db,'membershipApplications',id),{owner,filename,pdfStored:true,data:normalizeApplication(data),createdAt:api.serverTimestamp()});
+  tx.set(api.doc(db,'membershipApplications',id),{owner,filename,pdfStored:true,data:applicationData,createdAt:api.serverTimestamp()});
   tx.set(api.doc(db,'membershipApplicationPDFs',id),{owner,pdf:api.Bytes.fromUint8Array(bytes),createdAt:api.serverTimestamp()});
  });
 }
