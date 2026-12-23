@@ -38,6 +38,20 @@ export function mountCombinedDebitExport(target,ctx){
   preview.innerHTML='<h4>'+report.rows.length+' Mitglieder · '+euro(report.totalCents)+'</h4><p>'+report.skipped.length+' Mitglieder ohne passende offene Beiträge oder außerhalb der Auswahl.</p>'+report.rows.map(r=>'<div class="bank-transaction"><b>'+e(r.memberName)+' · '+euro(r.amountCents)+'</b><p>'+e(r.purpose)+'</p><p>'+r.allocations.map(a=>e(a.year)+': '+euro(a.amountCents)).join(' · ')+'</p><p class="legend">Mandat '+e(r.mandate)+' · Mandatsdatum '+e(r.mandateDate)+' · IBAN endet auf '+e(r.iban.slice(-4))+'</p></div>').join('')+(report.issues.length?'<h4>'+report.issues.length+' Mitglieder müssen geprüft werden</h4>'+report.issues.map(issue=>'<p class="notice"><b>'+e(issue.name)+'</b><br>'+issue.errors.map(e).join('<br>')+'</p>').join('')+'<label class="checkbox-label"><input id="combined-partial" type="checkbox">Ich habe geprüft, dass diese '+report.issues.length+' Mitglieder vollständig aus der Datei ausgelassen werden.</label>':'')+(report.rows.length?'<button class="button" id="combined-download">CSV erstellen & Beiträge vormerken</button>':'<p>Keine exportierbaren Beiträge. Bitte die angezeigten Hinweise prüfen.</p>');
   preview.querySelector('#combined-download')?.addEventListener('click',()=>void ctx.work(download));progress.textContent='Vorschau bereit. Noch keine Bankdatei erzeugt und keine Beiträge vorgemerkt.';
  });
+ // Direkter Einstieg aus der Jahresabrechnung, ohne Filter oder Listenauswahl zu verändern.
+ function openForSelection(ids,year){
+  if(!ctx.active())return;
+  void ctx.work(async()=>{
+   invalidate();selected.clear();for(const id of ids)selected.add(id);pickerLoaded=true;
+   area.querySelector('#combined-from').value=year;area.querySelector('#combined-to').value=year;
+   area.querySelector('#combined-former').checked=false;area.querySelector('#combined-member-search').value='';
+   scope.value=ids.length?'selected':'all';picker.hidden=scope.value!=='selected';area.open=true;
+   if(ids.length)await loadMembers();
+   if(!ctx.active())return;
+   area.scrollIntoView({block:'start'});area.querySelector('#combined-prepare').focus({preventScroll:true});
+  });
+ }
+ return{openForSelection};
  async function download(){
   if(!prepared)throw Error('Bitte zuerst die offenen Beiträge prüfen.');
   const checked=preview.querySelector('#combined-partial')?.checked;if(prepared.issues.length&&!checked)throw Error('Bitte bestätigen, dass die angezeigten Mitglieder mit Prüfbedarf nicht exportiert werden.');

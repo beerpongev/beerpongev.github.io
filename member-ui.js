@@ -1,5 +1,7 @@
+import {firebaseConfig} from './config.js';
+import {createEmailChangeRequest} from './account-email.js';
 import {escapeHTML as e,localDate} from './ui.js';
-import {fullName,membershipSuggestions} from './registration.js';
+import {fullName,membershipSuggestions,nameKey} from './registration.js';
 import {joinedDate,bankRisk} from './debit-export.js';
 import {profileComparisonHTML,bankProfileChanged,profileTime} from './profile-review.js';
 const field=(label,name,value='',type='text',extra='')=>`<label>${e(label)}<input name="${e(name)}" value="${e(value)}" type="${type}" ${extra}></label>`;
@@ -69,9 +71,60 @@ export function createMemberWorkflows(ctx){
   target.querySelector('form')?.addEventListener('submit',ev=>{ev.preventDefault();const f=ev.currentTarget;void work(async()=>{await api().saveMyProfile(Object.fromEntries(new FormData(f)),revision);document.activeElement?.blur();ctx.toast('Deine Änderungen wurden zur Prüfung an den Vorstand übermittelt.');if(ctx.demo()){stop();stop=api().watchMyProfile(p=>{profile=p;paintProfile();},fail);}else paintProfile();});});
  }
  async function accountLink(member){
-  if(!ctx.isBoard())return;const users=ctx.demo()?[{uid:'demo-member',name:'Demo-Mitglied',email:'alex@example.test'}]:ctx.users().filter(u=>!u.disabled);
-  ctx.dialog('Mitglied und Benutzerkonto verknüpfen',`<p>${e(fullName(member))}. Nur das ausgewählte Konto erhält Zugriff auf die persönlichen Kontaktdaten.</p><form id="member-account-link"><label>Benutzerkonto<select name="uid"><option value="">Verknüpfung entfernen</option>${users.map(u=>`<option value="${e(u.uid)}" ${member.accountUid===u.uid?'selected':''}>${u.email.toLowerCase()===member.email.toLowerCase()?'E-Mail stimmt überein: ':''}${e(u.name)} · ${e(u.email)}</option>`).join('')}<option value="@create">Neues Mitgliedskonto einladen</option></select></label><p class="legend">Bestehende Rollen bleiben erhalten. Ein neues Konto erhält einen Passwortlink; es bekommt dadurch keine Spielleitungs- oder Vorstandsrechte.</p><p class="form-error" id="member-link-error" role="alert" hidden></p><button class="button" type="submit">Zuordnung speichern</button></form>`);
-  const form=document.querySelector('#member-account-link');form.onsubmit=async ev=>{ev.preventDefault();if(!ctx.isBoard())return;const button=form.querySelector('button');button.disabled=true;try{let uid=form.elements.uid.value;if(uid==='@create'){if(ctx.demo())throw Error('Echte Kontoeinladungen sind in der Demo gesperrt.');if(!member.email||!confirm(`Ein neues Konto für ${member.email} anlegen und einen Passwortlink versenden?`))return;uid=await api().createAccount({name:fullName(member),email:member.email,role:'guest',teamId:''});}await api().linkMemberAccount(member.id,uid);if(ctx.isBoard()){ctx.closeDialog();ctx.toast('Mitgliedskonto verknüpft. Die Person kann unter „Meine Daten“ ihre Kontakte pflegen.');ctx.refreshRegistry();}}catch(err){if(form.isConnected&&ctx.isBoard()){const box=form.querySelector('#member-link-error');box.textContent=err.message;box.hidden=false;}}finally{button.disabled=false;}};
+  if(!ctx.isBoard())return;
+  const allUsers=ctx.demo()?[{uid:'demo-member',name:'Demo-Mitglied',email:'alex@example.test'}]:ctx.users();
+  const users=allUsers.filter(u=>!u.disabled).slice().sort((a,b)=>String(a.name??'').localeCompare(String(b.name??''),'de',{sensitivity:'base'})||String(a.email??'').localeCompare(String(b.email??''),'de'));
+  const contact=String(member.email??'').trim().toLowerCase(),current=allUsers.find(u=>u.uid===member.accountUid);
+  let selected=users.some(u=>u.uid===member.accountUid)?member.accountUid:'';
+  const reason=u=>u.uid===member.accountUid?'Aktuell verknüpft':contact&&String(u.email??'').trim().toLowerCase()===contact?'Gleiche E-Mail-Adresse':nameKey(u.name??'')===nameKey(fullName(member))?'Gleicher Name':'';
+  ctx.dialog('Mitglied und Benutzerkonto verknüpfen',`<p><b>${e(fullName(member))}</b><br>Kontakt-E-Mail des Mitglieds: ${e(member.email||'nicht hinterlegt')}</p><p class="notice">Kontakt-E-Mail und Anmeldeadresse können unterschiedlich sein. Bei einer Änderung der Kontaktadresse bleibt das bisherige Konto verknüpft. Für den Wechsel der Anmeldeadresse wähle die eigene Aktion mit dem lokalen Helfer.</p>${member.accountUid?`<p class="legend">Aktuell verknüpft: ${current?e(current.name)+' · Anmeldeadresse: '+e(current.email)+(current.disabled?' · Konto gesperrt':''):'Das bisherige Konto ist in der aktuellen Kontoliste nicht verfügbar.'}</p>`:''}<form id="member-account-link"><label>Aktion<select name="mode"><option value="existing">Vorhandenes Benutzerkonto verknüpfen</option><option value="create">Neues Mitgliedskonto einladen</option><option value="email-change">Anmeldeadresse auf Kontaktadresse ändern (lokaler Helfer)</option>${member.accountUid?'<option value="remove">Kontoverknüpfung entfernen</option>':''}</select></label><div id="member-account-picker"><label>Benutzerkonto suchen<input id="member-account-search" type="search" placeholder="Name oder Anmelde-E-Mail" autocomplete="off"></label><p class="legend" id="member-account-count" role="status"></p><div id="member-account-results" class="member-account-results" role="radiogroup" aria-label="Benutzerkonto auswählen"></div><p id="member-account-selected" class="notice" role="status"></p></div><p id="member-account-action-note" class="notice" hidden></p><p class="legend">Nur das ausdrücklich ausgewählte Konto erhält Zugriff auf die persönlichen Mitgliedsdaten. Bestehende Rollen bleiben erhalten. Ein neues Konto erhält einen Passwortlink und keine Spielleitungs- oder Vorstandsrechte.</p><p class="form-error" id="member-link-error" role="alert" hidden></p><button class="button" type="submit">Zuordnung speichern</button></form>`);
+  const form=document.querySelector('#member-account-link'),search=form.querySelector('#member-account-search'),results=form.querySelector('#member-account-results'),button=form.querySelector('button[type="submit"]');
+  const render=()=>{
+   const query=nameKey(search.value),visible=users.filter(u=>!query||nameKey((u.name??'')+' '+(u.email??'')).includes(query));
+   const suggested=visible.filter(u=>reason(u)),others=visible.filter(u=>!reason(u));
+   const option=u=>`<label class="member-account-option"><input type="radio" name="accountChoice" value="${e(u.uid)}" ${selected===u.uid?'checked':''}><span><b>${e(u.name||'Ohne Namen')}</b><span>Anmeldeadresse: ${e(u.email)}</span>${reason(u)?`<small>${e(reason(u))}</small>`:''}</span></label>`;
+   results.innerHTML=(suggested.length?'<h4>Passende Konten</h4>'+suggested.map(option).join(''):'')+(others.length?'<h4>Weitere Konten · Vorname A–Z</h4>'+others.map(option).join(''):'')||'<p class="legend">Kein passendes Konto gefunden. Suche nach dem Namen oder der bisherigen Anmeldeadresse.</p>';
+   form.querySelector('#member-account-count').textContent=visible.length+' von '+users.length+' Konten';
+   const account=users.find(u=>u.uid===selected);form.querySelector('#member-account-selected').textContent=account?'Ausgewählt: '+(account.name||'Ohne Namen')+' · '+account.email:'Bitte ein Benutzerkonto auswählen. Es wird nichts automatisch zugeordnet oder entfernt.';
+  };
+  search.oninput=render;search.onkeydown=event=>{if(event.key==='Enter')event.preventDefault();};
+  results.onchange=event=>{if(event.target.name==='accountChoice'){selected=event.target.value;render();}};
+  form.elements.mode.onchange=()=>{
+   const mode=form.elements.mode.value,picker=form.querySelector('#member-account-picker'),note=form.querySelector('#member-account-action-note');picker.hidden=mode!=='existing';note.hidden=mode==='existing';
+   note.textContent=mode==='email-change'?'Die Änderungsdatei wird für das bereits verknüpfte Konto vorbereitet. Der lokale Helfer KONTO-EMAIL-AENDERN.cmd ändert anschließend die Anmeldeadresse und fordert einen Passwortlink an die Kontaktadresse an. Beim Herunterladen werden noch keine Kontodaten geändert.':mode==='create'?'Ein neues Konto wird für die Kontaktadresse '+(member.email||'(keine Adresse hinterlegt)')+' angelegt. Besteht das Konto bereits, wähle es unter „Vorhandenes Benutzerkonto verknüpfen“.':'Die Kontoverknüpfung wird nach einer zusätzlichen Bestätigung entfernt. Das Benutzerkonto bleibt bestehen.';
+   button.textContent=mode==='email-change'?'Änderungsdatei herunterladen':mode==='remove'?'Verknüpfung entfernen':mode==='create'?'Neues Konto einladen':'Zuordnung speichern';form.querySelector('#member-link-error').hidden=true;
+  };
+  render();
+  form.onsubmit=async ev=>{
+   ev.preventDefault();if(!ctx.isBoard())return;button.disabled=true;
+   try{
+    const mode=form.elements.mode.value;let uid=selected;
+    if(mode==='email-change'){
+     if(ctx.demo())throw Error('Echte Kontoänderungen sind in der Demo gesperrt.');
+     if(!member.accountUid||selected!==member.accountUid)throw Error('Bitte zuerst das bisherige Konto unter „Vorhandenes Benutzerkonto verknüpfen“ zuordnen und speichern. Danach den Dialog erneut öffnen.');
+     const account=ctx.users().find(u=>u.uid===member.accountUid&&!u.disabled);if(!account)throw Error('Das verknüpfte Konto ist nicht verfügbar oder gesperrt.');
+     if(ctx.users().some(u=>u.uid!==account.uid&&String(u.email??'').trim().toLowerCase()===contact))throw Error('Die neue Adresse gehört bereits zu einem anderen Konto. Bitte die Kontoverknüpfungen prüfen.');
+     const request=createEmailChangeRequest({projectId:firebaseConfig.projectId,uid:account.uid,memberId:member.id,oldEmail:account.email,newEmail:contact});
+     const url=URL.createObjectURL(new Blob([JSON.stringify(request,null,2)+'\n'],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='ANMELDEADRESSE-'+request.requestId+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+     const note=form.querySelector('#member-account-action-note');note.hidden=false;note.textContent='Änderungsdatei heruntergeladen. Jetzt lokal KONTO-EMAIL-AENDERN.cmd öffnen und diese Datei auswählen. Die Anmeldeadresse wurde noch nicht geändert. Anleitung: AKTUELL-ANLEITUNG.html → Anmeldeadresse ändern.';return;
+    }else if(mode==='remove'){
+     if(!member.accountUid)throw Error('Dieses Mitglied hat keine bestehende Kontoverknüpfung.');
+     if(!confirm('Kontoverknüpfung von '+fullName(member)+' wirklich entfernen? Für eine Änderung der Kontakt-E-Mail ist das nicht erforderlich.'))return;
+     uid='';
+    }else if(mode==='create'){
+     if(ctx.demo())throw Error('Echte Kontoeinladungen sind in der Demo gesperrt.');
+     if(!contact)throw Error('Bitte zuerst eine Kontakt-E-Mail beim Mitglied hinterlegen.');
+     if(ctx.users().some(u=>String(u.email??'').trim().toLowerCase()===contact))throw Error('Für diese E-Mail existiert bereits ein Benutzerkonto. Bitte das vorhandene Konto auswählen; gesperrte Konten zuerst in der Benutzerverwaltung prüfen.');
+     if(!confirm('Ein neues Konto für '+member.email+' anlegen und einen Passwortlink versenden?'))return;
+     uid=await api().createAccount({name:fullName(member),email:contact,role:'guest',teamId:''});
+    }else if(mode==='existing'){
+     const latest=ctx.demo()?users:ctx.users();if(!uid||!latest.some(u=>u.uid===uid&&!u.disabled))throw Error('Bitte ein vorhandenes, nicht gesperrtes Benutzerkonto auswählen.');
+    }else throw Error('Bitte eine gültige Aktion auswählen.');
+    await api().linkMemberAccount(member.id,uid);
+    if(ctx.isBoard()){ctx.closeDialog();ctx.toast(uid?'Mitglied und Benutzerkonto verknüpft. Die Anmeldeadresse des Kontos bleibt unverändert.':'Kontoverknüpfung entfernt. Das Benutzerkonto bleibt bestehen.');ctx.refreshRegistry();}
+   }catch(err){if(form.isConnected&&ctx.isBoard()){const box=form.querySelector('#member-link-error');box.textContent=err.message;box.hidden=false;}}
+   finally{button.disabled=false;}
+  };
  }
  return{clear,mountApplications,mountProfile,accountLink};
 }
