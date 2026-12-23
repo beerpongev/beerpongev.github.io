@@ -1,3 +1,5 @@
+import {prepareBarTablet} from './bar-tablet.js';
+import {createEventOperationsStore} from './event-operations-store.js';
 import {createClubStore} from './club-store.js';
 import {normalizePrices} from './pricing.js';
 import { firebaseConfig, tournamentId, useEmulators, appCheckSiteKey } from './config.js';
@@ -15,6 +17,7 @@ export const configured = firebaseConfig.apiKey !== 'HIER_EINTRAGEN' && firebase
 export const liveCacheKey = `beerpong-live-${firebaseConfig.projectId}`;
 let api, authApi, apps, db, auth, secondary, ref,demoGateOnly=false;
 export const {prepareDebitRun,resumeDebitRun,cancelDebitRun,confirmScheduledDebit,listDebitRunItems,listDebitSettlements,startDebitSettlement,resumeDebitSettlement}=createDebitWorkflowStore(()=>({api,db,auth,requireBoardAccount}));
+export const {ownMember,watchAssemblies,saveAssembly,watchAttendance,reportAttendance,reviewAttendance,setBarAccess,configureBar,reconcileBar,startBoardRosterSync,watchBar,markTeamArrival,issueBar}=createEventOperationsStore(()=>({api,db,auth,requireBoardAccount,liveOnly}));
 export let historyApproved=false;
 let stopState=()=>{},stateCallbacks,stateGeneration=0;
 export const {transferRegistration,rebuildRegistrationClaims,reconcileExistingTeamPeople,listPersons,listPublicPlayers,savePublicPlayer,savePerson,linkMemberPerson,syncMemberParticipationAccount,listParticipations,listOwnParticipations,linkParticipationAccount,watchMyTeam,importHistoricalLineups,correctContributionPayment,listContributionTransactions,listBankReturnRisks,listDebitExports,recordDebitExport,setDebitExportStatus,getMembershipPDF,migrateMembershipPDFs,watchClubSettings,saveClubSettings}=createClubStore(()=>({api,db,auth,requireBoardAccount,liveOnly,linkMemberAccount}));
@@ -27,7 +30,7 @@ async function requireBoardAccount(){
 }
 
 /** Die Online-Demo verwendet Firebase nur für Anmeldung und Prüfung der eigenen Rolle. */
-export async function connect({ onState, onUser, onRole, onUsers, onConnection, onError, onCatalog, onRegistrationSettings, onAccessPending, initialTournamentId=tournamentId, demoGate=false }) {
+export async function connect({ onState, onUser, onRole, onUsers, onConnection, onError, onCatalog, onRegistrationSettings, onAccessPending, initialTournamentId=tournamentId, demoGate=false, publicOnly=false, forceSignedOut=false }) {
   demoGateOnly=demoGate;
   const version = '12.6.0';
   [apps, authApi, api] = await Promise.all([
@@ -38,6 +41,7 @@ export async function connect({ onState, onUser, onRole, onUsers, onConnection, 
   const app = apps.initializeApp(firebaseConfig);
   if(appCheckSiteKey&&!useEmulators&&!demoGate){const check=await import(`https://www.gstatic.com/firebasejs/${version}/firebase-app-check.js`);check.initializeAppCheck(app,{provider:new check.ReCaptchaV3Provider(appCheckSiteKey),isTokenAutoRefreshEnabled:true});}
   db = api.getFirestore(app); auth = authApi.getAuth(app);
+  if(forceSignedOut)await authApi.signOut(auth);
   secondary = apps.initializeApp(firebaseConfig, 'account-creation');
   const secondaryAuth = authApi.initializeAuth(secondary, { persistence: authApi.inMemoryPersistence });
   auth.languageCode='de';secondaryAuth.languageCode='de';
@@ -53,6 +57,7 @@ export async function connect({ onState, onUser, onRole, onUsers, onConnection, 
     if(onCatalog)api.onSnapshot(api.collection(db,'tournamentCatalog'),list=>onCatalog(list.docs.map(d=>({id:d.id,...d.data()}))),onError);
     if(onRegistrationSettings)api.onSnapshot(api.collection(db,'registrationEvents'),list=>onRegistrationSettings(Object.fromEntries(list.docs.map(d=>[d.id,d.data()]))),onError);
   }
+  if(publicOnly){historyApproved=false;onUsers([]);onUser(null);onRole('guest','');onAccessPending?.(false);return;}
   let stopRole = () => {}, stopUsers = () => {};
   authApi.onAuthStateChanged(auth, user => {
     let userLoginRecorded=false;
@@ -61,7 +66,7 @@ export async function connect({ onState, onUser, onRole, onUsers, onConnection, 
     stopRole = api.onSnapshot(api.doc(db, 'roles', user.uid), snap => {
       const role = snap.data()?.disabled?'guest':snap.data()?.role ?? 'guest';
       historyApproved=!!user&&!user.isAnonymous&&snap.exists()&&!snap.data()?.disabled&&['guest','player','admin','board'].includes(role);
-      onRole(role,snap.data()?.teamId??'',snap.data()?.tournamentId??tournamentId); stopUsers();onUsers([]);onAccessPending?.(false);
+      onRole(role,snap.data()?.teamId??'',snap.data()?.tournamentId??tournamentId,historyApproved&&snap.data()?.barAccess===true); stopUsers();onUsers([]);onAccessPending?.(false);
       if(!demoGate&&historyApproved&&user.isAnonymous===false&&!userLoginRecorded){userLoginRecorded=true;void recordOwnAppLogin().then(recordOwnAppVisit).catch(onError);}
       if (!demoGate&&role==='board'){
        let directory=[],members=[],membershipState='loading',activity=new Map(),watching=true;
@@ -76,6 +81,7 @@ export async function connect({ onState, onUser, onRole, onUsers, onConnection, 
 }
 
 /** Genau ein Live-Spielplan pro Gerät; verspätete Antworten alter Listener verwerfen. */
+export async function startBarTablet(id){liveOnly();return prepareBarTablet({api,apps,authApi,db,auth,config:firebaseConfig,appCheckSiteKey,useEmulators,tournamentId:id});}
 export async function recordOwnAppLogin(){
  liveOnly();const current=auth?.currentUser;if(!current||current.isAnonymous)throw Error('Bitte zuerst anmelden.');
  const token=await authApi.getIdTokenResult(current),seconds=Number(token.claims.auth_time);if(!Number.isSafeInteger(seconds)||seconds<=0)throw Error('Anmeldezeitpunkt konnte nicht ermittelt werden.');
@@ -273,7 +279,7 @@ export async function setRole(uid,data){
   const previous=old.data(),id=data.tournamentId??tournamentId;
   if(previous?.disabled)throw Error('Das Konto ist gesperrt. Bitte die Bereinigung zuerst abschließen.');
   if(previous?.teamId&&(previous.tournamentId??tournamentId)!==id)tx.set(api.doc(db,'accountTeams',uid,'events',previous.tournamentId??tournamentId),{teamId:previous.teamId,personId:'',updatedAt:api.serverTimestamp()});
-  tx.set(ref,{name:data.name.trim(),email:data.email.trim(),role:data.role,teamId:data.teamId??'',tournamentId:id});
+  tx.set(ref,{name:data.name.trim(),email:data.email.trim(),role:data.role,teamId:data.teamId??'',tournamentId:id,...(previous?.barAccess===true?{barAccess:true}:{})});
   tx.set(api.doc(db,'accountTeams',uid,'events',id),{teamId:data.teamId??'',personId:'',updatedAt:api.serverTimestamp()});
  });
 }

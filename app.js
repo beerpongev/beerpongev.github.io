@@ -1,3 +1,7 @@
+import {BAR_HANDOVER_KEY} from './bar-tablet.js';
+import {watchAssemblyWindow} from './event-operations.js';
+import {createEventOperationsUI} from './event-operations-ui.js';
+import {createDemoEventOperations} from './event-operations-demo.js';
 import {installUpdates} from './updates.js';
 import {bindDesignSwitch} from './themes.js';
 import {createNotifications} from './notifications.js';
@@ -17,7 +21,7 @@ import {membershipView,bindMembership} from './membership.js';
 import {DEFAULT_TOURNAMENTS,mergeTournamentCatalog,validTournamentId,validateTournamentInfo,tournamentDate,homeView,tournamentsView,externalArchiveView,loadClubArchive,getClubArchives,bindArchiveGames,clearClubArchives} from './club.js';
 
 bindDesignSwitch();
-const $=s=>document.querySelector(s),localDemo=!cloud.configured,onlineDemoRequested=cloud.configured&&new URL(location.href).searchParams.get('demo')==='1';
+const $=s=>document.querySelector(s),guestOnly=new URL(location.href).searchParams.get('gastansicht')==='1',localDemo=!cloud.configured,onlineDemoRequested=!guestOnly&&cloud.configured&&new URL(location.href).searchParams.get('demo')==='1';
 const DEMO_BASE_KEY=onlineDemoRequested?'beerpong-board-demo-'+cloud.liveCacheKey:'beerpong-demo-v2';
 let catalog=mergeTournamentCatalog(),catalogLoaded=localDemo,selectedTournamentId=validTournamentId(new URL(location.href).searchParams.get('turnier'))?new URL(location.href).searchParams.get('turnier'):'main';
 let DEMO_KEY=selectedTournamentId==='main'?DEMO_BASE_KEY:DEMO_BASE_KEY+'-'+selectedTournamentId;
@@ -28,26 +32,34 @@ const stateCacheKey=()=>selectedTournamentId==='main'?cloud.liveCacheKey:cloud.l
 let demo=localDemo,demoAuthorized=false,demoGateError='',demoAccessRole='guest';
 let state=null,role='guest',teamId='',user=null,users=[],synced=false,busy=false;
 let accessPending=!localDemo,accessError='';
+let barAccess=false;
+let eventMountKey='',rosterWatchKey='',stopRosterSync=()=>{};
+let jhvWindowOpen=null,jhvWindowKey='',jhvWindowWatcher=null;
 let ownMembership=false,membershipWatchKey='',stopMembership=()=>{};
 function syncOwnMembership(){
  const key=!demo&&!onlineDemoRequested&&canHistory()?user.uid:'';if(key===membershipWatchKey)return;
  stopMembership();stopMembership=()=>{};membershipWatchKey=key;ownMembership=false;
- if(key)stopMembership=cloud.watchMyMembership(active=>{if(membershipWatchKey!==key)return;ownMembership=active;renderMembershipNavigation();});
+ if(key)stopMembership=cloud.watchMyMembership(active=>{if(membershipWatchKey!==key)return;const changed=ownMembership!==active;ownMembership=active;syncJhvWindow();renderMembershipNavigation();if(changed&&view==='jhv')render(true);});
 }
 function renderMembershipNavigation(){
  $('#membership-tab').hidden=board()||ownMembership;
  $('#members-tab').hidden=!board();
+ $('#bar-tab').hidden=!canBar();
+ $('#jhv-tab').hidden=!(board()||jhvMember()&&jhvWindowOpen===true);
 }
-const routeNames={home:'startseite',tournaments:'turniere',overview:'turnier',groups:'gruppen',bracket:'ko',teams:'teams',rules:'regelwerk',membership:'mitgliedschaft',admin:'spielleitung',board:'vorstand',accounts:'benutzerkonten',registration:'anmeldung',registrations:'anmeldungen-verwalten',members:'mitglieder-verwalten',applications:'antraege',profile:'meine-daten',games:'ergebnisse',history:'historie',people:'personen',imprint:'impressum',privacy:'datenschutz'};
+const routeNames={home:'startseite',tournaments:'turniere',overview:'turnier',groups:'gruppen',bracket:'ko',teams:'teams',rules:'regelwerk',membership:'mitgliedschaft',admin:'spielleitung',board:'vorstand',accounts:'benutzerkonten',registration:'anmeldung',registrations:'anmeldungen-verwalten',members:'mitglieder-verwalten',applications:'antraege',bar:'tresen',jhv:'jhv',profile:'meine-daten',games:'ergebnisse',history:'historie',people:'personen',imprint:'impressum',privacy:'datenschutz'};
 function routeView(){return Object.keys(routeNames).find(k=>routeNames[k]===new URL(location.href).searchParams.get('bereich'))??(new URL(location.href).searchParams.has('turnier')?'overview':'home');}
 let view=routeView();
 let groupFilter='all',roundFilter='r16',gameFilter='open',tableFilter='all',search='',matchLimit=12,ownOnly=false,teamMode='teams';
 let accountSearch='',accountFilter='all',accountRoleFilter='all',accountMembershipFilter='all';const selectedAccounts=new Set();
+let tabletStarting=false;
 let modal={},installEvent,toastTimer,privateApplications=[];
 let playerCalloutMarkup='',archiveLoad,clubRenderIdentity='';
-const canHistory=()=>demo?role!=='guest':!!user&&!user.isAnonymous&&cloud.historyApproved;
+const canHistory=()=>!guestOnly&&(demo?role!=='guest':!!user&&!user.isAnonymous&&cloud.historyApproved);
 function ensureArchives(){if(!canHistory())return Promise.resolve();return archiveLoad=loadClubArchive(demo?demoRegistry.listSportArchives:cloud.listSportArchives).catch(error=>{archiveLoad=null;throw error;});}
-const admin=()=>['admin','board'].includes(role),board=()=>role==='board'&&(!onlineDemoRequested||demoAccessRole==='board');
+const admin=()=>!guestOnly&&['admin','board'].includes(role),board=()=>!guestOnly&&role==='board'&&(!onlineDemoRequested||demoAccessRole==='board');
+const jhvMember=()=>ownMembership||demo&&role==='player';
+const canBar=()=>board()||(barAccess&&(demo||!accessPending&&!accessError));
 const demoRoles=()=>['guest','player','admin',...(!onlineDemoRequested||demoAccessRole==='board'?['board']:[])];
 const writable=()=>!busy&&!isReadOnly()&&(demo||(synced&&navigator.onLine))&&['board','admin','player'].includes(role);
 const team=id=>state?.teams.find(t=>t.id===id),own=id=>!!teamId&&id===teamId;
@@ -60,6 +72,21 @@ const roleLabel=r=>({guest:'Zuschauer',player:'Mitspieler',admin:'Spielleitung',
 function toast(message){clearTimeout(toastTimer);$('#toast').textContent=message;$('#toast').hidden=false;toastTimer=setTimeout(()=>{$('#toast').hidden=true;},7000);}
 const demoRegistry=createDemoRegistry({getTournamentState:id=>id===selectedTournamentId?state:null,saveTournamentState:(id,next)=>{if(id!==selectedTournamentId)throw Error('Bitte das betroffene Turnier öffnen.');localStorage.setItem(DEMO_KEY,JSON.stringify(next));state=next;}});
 const memberInvitations=createMemberInvitations({backend:()=>demo?demoRegistry:cloud,demo:()=>demo,isBoard:board,isActive:()=>view==='accounts'&&(demo||!accessPending&&!accessError),identity:()=>`${demo?'demo':'live'}:${user?.uid??'local'}:${role}`,toast});
+const demoEvents=createDemoEventOperations({isBoard:board});
+const eventOperations=createEventOperationsUI({backend:()=>demo?demoEvents:cloud,demo:()=>demo,board,tournamentId:()=>selectedTournamentId,tournamentTitle:()=>currentTournament()?.title??'Vereinsturnier',toast});
+function syncJhvWindow(){
+ const key=!board()&&jhvMember()&&(demo||cloudReady&&!accessPending&&!accessError&&canHistory())?(demo?'demo-player':user.uid):'';
+ if(key===jhvWindowKey)return;jhvWindowWatcher?.stop();jhvWindowWatcher=null;jhvWindowKey=key;jhvWindowOpen=null;
+ if(key)jhvWindowWatcher=watchAssemblyWindow((next,error)=>(demo?demoEvents:cloud).watchAssemblies(next,error),open=>{if(jhvWindowKey!==key)return;jhvWindowOpen=open;render(true);},{onError:()=>{if(jhvWindowKey===key)toast('Die JHV-Freigabe konnte nicht geladen werden.');}});
+}
+window.addEventListener('focus',()=>jhvWindowWatcher?.refresh());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)jhvWindowWatcher?.refresh();});
+function syncEventOperations(){
+ const watchKey=!demo&&!onlineDemoRequested&&cloudReady&&board()&&!accessPending&&!accessError?user?.uid??'':'';
+ if(watchKey!==rosterWatchKey){stopRosterSync();stopRosterSync=()=>{};rosterWatchKey=watchKey;if(watchKey)stopRosterSync=cloud.startBoardRosterSync(error=>toast('Tresen-Abgleich: '+humanError(error)));}
+ const mountKey=['bar','jhv'].includes(view)&&!accessPending&&!accessError?`${demo}:${user?.uid??'local'}:${role}:${barAccess}:${view}:${selectedTournamentId}`:'';
+ if(mountKey!==eventMountKey){eventOperations.clear();eventMountKey='';}
+}
 let registrationSettings={};
 const clubAdministration=createClubAdministration({backend:()=>demo?demoRegistry:cloud,demo:()=>demo,isBoard:board,signedIn:()=>!!user&&!user.isAnonymous,settings:()=>clubSettings,applySettings:settings=>{clubSettings=settings;setContributionRates(settings.contributionRates);},eventSettings:()=>registrationEvent(selectedTournamentId),tournamentId:()=>selectedTournamentId,state:()=>state,catalog:()=>catalog,archives:getClubArchives,ensureArchives,toast});
 const registrationEvent=id=>demo?demoRegistry.getSettings(id):registrationSettings[id];
@@ -129,7 +156,7 @@ function navigateView(next,{filter}={}){
   if(!Object.hasOwn(routeNames,next))return;
   // Explizite Aufgabenlinks behalten ihren Filter; gewöhnliche Navigation startet ohne Altfilter.
   const nextURL=new URL(location.href);if(filter)nextURL.searchParams.set('filter',filter);else nextURL.searchParams.delete('filter');history.replaceState({},'',nextURL);
-  if(['admin','registrations'].includes(next)&&isReadOnly()){
+  if(['admin','registrations','bar'].includes(next)&&isReadOnly()){
     const active=catalog.find(t=>!t.archived&&!t.externalUrl);if(active){void chooseTournament(active.id).then(()=>{if(['history','people'].includes(next)||currentTournament()?.externalUrl)void ensureArchives().then(()=>{if(['history','people'].includes(view))render(true);});
   view=next;syncLocation(true);render(true);});return;}
   }
@@ -212,13 +239,16 @@ function renderDemoGate(){
 }
 function updateDemoToolbarHeight(){const banner=$('#mode-banner');document.body.style.setProperty('--demo-toolbar-height',onlineDemoRequested&&demoAuthorized?`${Math.ceil(banner.getBoundingClientRect().height)}px`:'0px');}
 function render(force=false){
-  syncOwnMembership();renderMembershipNavigation();
+  $('#login-button').hidden=guestOnly;
+  if(tabletStarting){$('.tabs').hidden=true;$('#tournament-context').hidden=true;$('#tournament-navigation').hidden=true;$('#player-callout').hidden=true;$('#mode-banner').hidden=true;$('#login-button').disabled=true;$('#main').innerHTML='<section class="panel"><h2>Tresen-Tablet wird vorbereitet.</h2><p>Das Leitungskonto wird auf diesem Gerät abgemeldet.</p></section>';return;}
+  $('#login-button').disabled=false;
+  syncOwnMembership();syncJhvWindow();renderMembershipNavigation();syncEventOperations();
   if(view!=='accounts'||!board()||!demo&&accessPending)memberInvitations.clear();
   notifications.update();
   const identity=(user?.uid??'')+'|'+role+'|'+demo;
   if(identity!==clubRenderIdentity){accountSearch='';accountFilter='all';accountRoleFilter='all';accountMembershipFilter='all';selectedAccounts.clear();clubRenderIdentity=identity;clubAdministration.clear();if($('#club-feature-root'))$('#main').replaceChildren();force=true;}
   if(onlineDemoRequested&&!demoAuthorized){renderDemoGate();return;}
-  if(!demo&&(accessPending||accessError)&&['admin','board','registrations','members','applications','accounts','people','profile','history'].includes(view)){
+  if(!demo&&(accessPending||accessError)&&['admin','board','registrations','members','applications','accounts','people','profile','history','bar','jhv'].includes(view)){
     registryManagement.clear();memberWorkflows.clear();clubAdministration.clear();$('#admin-tab').hidden=true;$('#board-tab').hidden=true;$('#tournament-context').hidden=true;$('#tournament-navigation').hidden=true;
     $('#main').innerHTML=accessError?'<section class="panel"><h2>Anmeldung konnte nicht geprüft werden.</h2><p>'+e(accessError)+'</p><a class="button light" href="">Seite neu laden</a></section>':'<section class="panel" role="status"><h2>Anmeldung wird geprüft.</h2><p>Dein gewünschter Bereich wird geöffnet, sobald die Kontoberechtigung bestätigt ist.</p></section>';return;
   }
@@ -230,22 +260,24 @@ function render(force=false){
   document.body.classList.toggle('archive-view',isReadOnly());
   $('#connection').textContent=demo?(onlineDemoRequested?'Online-Demo':'Lokale Demo'):cloudReady&&!needsLiveState()?'Vereinsseite':synced&&navigator.onLine?'Live verbunden':'Verbindung unterbrochen';$('#connection').classList.toggle('online',!demo&&synced&&navigator.onLine);
   $('#login-button').textContent=user&&!user.isAnonymous?'Konto':'Anmelden';$('#admin-tab').hidden=!admin();$('#board-tab').hidden=!board();
-  if(view==='admin'&&!admin()||['board','registrations','members','applications','accounts','people'].includes(view)&&!board()){
+  if(view==='jhv'&&!board()&&jhvMember()&&jhvWindowOpen!==true){eventOperations.clear();eventMountKey='';$('#main').innerHTML='<section class="panel"><h2>'+(jhvWindowOpen===null?'JHV-Freigabe wird geprüft.':'JHV derzeit nicht freigeschaltet.')+'</h2><p>Die Anwesenheitsmeldung ist nur im vom Vorstand freigegebenen Zeitraum verfügbar.</p><button class="button light" data-view="home">Zur Startseite</button></section>';return;}
+  if(view==='bar'&&!canBar()||view==='jhv'&&!(board()||ownMembership||demo&&role==='player')||view==='admin'&&!admin()||['board','registrations','members','applications','accounts','people'].includes(view)&&!board()){
     if(demo)view='overview';
-    else{registryManagement.clear();memberWorkflows.clear();const needsLogin=!user||user.isAnonymous;$('#main').innerHTML='<section class="panel"><h2>'+(needsLogin?'Bitte zuerst anmelden.':'Dieser Bereich ist für dein Konto nicht freigegeben.')+'</h2><p>'+(view==='admin'?'Hierfür benötigst du ein Leitungskonto.':'Dieser Bereich ist ausschließlich für den Vorstand zugänglich.')+'</p>'+(needsLogin?btn('Anmelden','login'):'')+'<button class="button light" data-view="home">Zur Startseite</button></section>';return;}
+    else{registryManagement.clear();memberWorkflows.clear();const needsLogin=!user||user.isAnonymous;$('#main').innerHTML='<section class="panel"><h2>'+(needsLogin?'Bitte zuerst anmelden.':'Dieser Bereich ist für dein Konto nicht freigegeben.')+'</h2><p>'+(view==='admin'?'Hierfür benötigst du ein Leitungskonto.':view==='bar'?'Der Vorstand kann deinem Konto den Tresenzugriff erteilen.':view==='jhv'?'Die Selbstmeldung ist für verknüpfte aktive Mitglieder verfügbar.':'Dieser Bereich ist ausschließlich für den Vorstand zugänglich.')+'</p>'+(needsLogin?btn('Anmelden','login'):'')+'<button class="button light" data-view="home">Zur Startseite</button></section>';return;}
   }
   if(!board()||!['registrations','members'].includes(view))registryManagement.clear();
   if(!['applications','profile'].includes(view))memberWorkflows.clear();
   if(!['board','people','history'].includes(view))clubAdministration.clear();
   setActivePrices(registrationEvent(selectedTournamentId)?.prices);
-  $('#profile-tab').hidden=!demo&&(!user||user.isAnonymous||!cloud.historyApproved);
+  $('#profile-tab').hidden=guestOnly||!demo&&(!user||user.isAnonymous||!cloud.historyApproved);
   document.querySelectorAll('[data-view]').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   const phase=['home','tournaments','rules','membership','board'].includes(view)?'':currentTournament()?.archived?'Archiv':state?E.LABELS[state.phase]:'';
   $('#phase-badge').textContent=phase??'';
   $('#phase-badge').hidden=!phase;
   $('#mode-banner').hidden=!demo&&(synced||cloudReady&&!needsLiveState())&&navigator.onLine;
   document.body.classList.toggle('online-demo',onlineDemoRequested&&demoAuthorized);
-  $('#mode-banner').innerHTML=demo?`DEMO · Beispieldaten nur in diesem Browser. ${onlineDemoRequested?`<a class="demo-exit" href="${e(liveAppURL())}">Zum Live-Turnier</a>`:''}<label>Ansicht testen <select id="demo-role"><option value="guest" ${role==='guest'?'selected':''}>Zuschauer</option><option value="player" ${role==='player'?'selected':''}>Mitspieler</option><option value="admin" ${role==='admin'?'selected':''}>Spielleitung</option>${demoRoles().includes('board')?`<option value="board" ${board()?'selected':''}>Vorstand</option>`:''}</select></label>${role==='player'&&state?`<label>Dein Team <select id="demo-team">${state.teams.map(t=>`<option value="${e(t.id)}" ${teamId===t.id?'selected':''}>${e(t.name)}</option>`).join('')}</select></label>`:''}`:'Verbindung wird hergestellt oder ist unterbrochen. Der Stand kann veraltet sein; Änderungen sind gesperrt.';
+  $('#mode-banner').innerHTML=demo?`DEMO · Beispieldaten nur in diesem Browser. ${onlineDemoRequested?`<a class="demo-exit" href="${e(liveAppURL())}">Zum Live-Turnier</a>`:''}<label>Ansicht testen <select id="demo-role"><option value="guest" ${role==='guest'?'selected':''}>Zuschauer</option><option value="player" ${role==='player'?'selected':''}>Mitspieler</option><option value="admin" ${role==='admin'?'selected':''}>Spielleitung</option>${demoRoles().includes('board')?`<option value="board" ${board()?'selected':''}>Vorstand</option>`:''}</select></label>${role!=='board'?`<label class="checkbox-label"><input id="demo-bar-access" type="checkbox" ${barAccess?'checked':''}>Tresenzugriff testen</label>`:''}${role==='player'&&state?`<label>Dein Team <select id="demo-team">${state.teams.map(t=>`<option value="${e(t.id)}" ${teamId===t.id?'selected':''}>${e(t.name)}</option>`).join('')}</select></label>`:''}`:'Verbindung wird hergestellt oder ist unterbrochen. Der Stand kann veraltet sein; Änderungen sind gesperrt.';
+  if(guestOnly)$('#mode-banner').hidden=true;
   // Live-Updates dürfen keine Unterschriften oder ungesendeten Antragsdaten löschen.
   renderPlayerCallout();
   updateDemoToolbarHeight();
@@ -260,10 +292,17 @@ function render(force=false){
   if(!force&&view==='rules'&&$('#document-selector'))return;
   const details=[...document.querySelectorAll('#main details[open][data-detail]')].map(d=>d.dataset.detail);
   const searchField=$('#search-form input'),draft=searchField?.value,focused=document.activeElement===searchField,selection=focused?[searchField.selectionStart,searchField.selectionEnd]:null;
+  if(view==='bar'&&isReadOnly()){$('#main').innerHTML='<section class="panel"><h2>Bitte ein aktuelles Turnier auswählen.</h2><button class="button light" data-view="tournaments">Turniere öffnen</button></section>';return;}
+  if(['bar','jhv'].includes(view)){
+    const key=`${demo}:${user?.uid??'local'}:${role}:${barAccess}:${view}:${selectedTournamentId}`;
+    if(eventMountKey===key&&$('#event-operation-root'))return;
+    eventOperations.clear();$('#main').innerHTML='<div id="event-operation-root"></div>';eventMountKey=key;
+    void eventOperations[view==='bar'?'mountBar':'mountJhv']($('#event-operation-root'));return;
+  }
   if(view==='home'){$('#main').innerHTML=homeView(catalog,demo?Object.fromEntries(catalog.filter(t=>!t.archived).map(t=>[t.id,demoRegistry.getSettings(t.id)])):registrationSettings);return;}
   if(view==='tournaments'){$('#main').innerHTML=tournamentsView(catalog,board());return;}
   if(view==='rules'){$('#main').innerHTML=rulesView();bindDocumentSearch();return;}
-  if(view==='membership'){$('#main').innerHTML=membershipView();bindMembership({demo});bindDocumentSearch();return;}
+  if(view==='membership'){$('#main').innerHTML=membershipView(clubSettings);bindMembership({demo,settings:()=>clubSettings});bindDocumentSearch();return;}
   if(view==='board'){$('#main').innerHTML=boardView();void clubAdministration.mountBoard($('#club-feature-root')).then(()=>{const settings=$('#board-club-settings'),slot=$('#board-settings-slot');if(settings&&slot)slot.append(settings);});return;}
   if(view==='people'||view==='history'){const query=$('#history-search')?.value??'',year=$('#history-year')?.value??'all';$('#main').innerHTML=`<div id="club-feature-root" data-query="${e(query)}" data-year="${e(year)}"></div>`;void(view==='people'?clubAdministration.mountPeople($('#club-feature-root')):clubAdministration.mountResults($('#club-feature-root')));return;}
   if(view==='imprint'||view==='privacy'){$('#main').innerHTML=legalView(view,clubSettings);return;}
@@ -348,7 +387,7 @@ function teamsView(){
 }
 function adminView(){
   const plans=E.tablePlans(state).filter(p=>p.status==='pending');
-  return `<div class="section-head"><div><p class="eyebrow">DU HAST DEN ÜBERBLICK</p><h2>Spielleitung.</h2><p>Aktuell: ${e(E.LABELS[state.phase])} · ${E.activeTables(state)} von ${state.tableCount} Tischen bespielbar</p></div><span class="tag red-tag">SPIELLEITUNG</span></div>${!demo?`<section class="panel demo-entry"><h3>Turnier ausprobieren</h3><p>Teste den Ablauf mit Beispieldaten in einem separaten Tab. Als Spielleitung kannst du Zuschauer, Mitspieler und Spielleitung ausprobieren.</p>${btn('Online-Demo öffnen','open-demo')}</section>`:''}<div class="admin-grid"><section class="panel"><h3>Ablauf & Ergebnisse</h3><p class="legend">Fortlaufender Spielbetrieb. Freie Tische erhalten automatisch das nächste geeignete Spiel. Hier steuerst du nur die Übergänge zwischen den Turnierphasen.</p><div class="admin-actions">${state.phase!=='complete'?btn(nextLabel(state),'advance'):''}</div><label class="checkbox-label admin-toggle"><input id="self-scoring" type="checkbox" ${state.allowSelfScoring?'checked':''} ${!writable()?'disabled':''}>Mitspieler dürfen Ergebnisse ihrer eigenen Spiele eintragen und korrigieren</label><p class="legend">Gilt für alle Teams in der aktuellen Phase. Andere Spiele bleiben immer gesperrt.</p><div class="admin-actions">${btn('Turnier zurücksetzen','reset')}</div></section><section class="panel"><h3>Tische & Uhrzeiten</h3><p class="legend">Reduzieren ist auch während laufender Spiele möglich: Betroffene Spiele laufen zu Ende, danach bleibt der Tisch geschlossen. Vormerkungen werden neu verteilt.</p><div class="admin-actions">${btn('Tische jetzt einstellen','settings')}${btn('Umstellung planen','table-plan')}</div>${plans.map(p=>`<div class="user-row"><div><b>${p.count} Tische ab ${e(new Date(p.when).toLocaleString('de-DE'))}</b><small>Uhrzeit dieses Geräts</small></div><button class="text-button" data-action="cancel-plan" data-id="${e(p.id)}">Entfernen</button></div>`).join('')||'<p class="legend">Keine zeitgesteuerten Umstellungen geplant.</p>'}</section><section class="panel"><h3>Teams & Gruppenzuweisung</h3><p class="legend">Zuerst Teams unabhängig von Gruppen anlegen, anschließend die Gruppen A–H füllen. Namen bleiben im Turnier korrigierbar.</p><div class="admin-actions">${btn('Teams verwalten','show-teams')}${state.phase==='setup'?btn('Gruppen auslosen','shuffle'):''}</div>${state.phase==='setup'?`<div class="admin-actions">${!state.teams.length?btn('32 Teamplätze anlegen','slots'):''}${btn('Teams als CSV importieren','import')}</div>`:''}</section><section class="panel"><h3>Sicherung & Ausgabe</h3><div class="admin-actions">${btn('Sicherung herunterladen','export')}${btn('Sicherung wiederherstellen','restore')}${btn('Ansicht drucken','print')}${demo?btn('Beispieldaten neu laden','demo-reset'):''}</div></section></div>`;
+  return `<div class="section-head"><div><p class="eyebrow">DU HAST DEN ÜBERBLICK</p><h2>Spielleitung.</h2><p>Aktuell: ${e(E.LABELS[state.phase])} · ${E.activeTables(state)} von ${state.tableCount} Tischen bespielbar</p></div><span class="tag red-tag">SPIELLEITUNG</span></div>${!demo?`<section class="panel demo-entry"><h3>Turnier ausprobieren</h3><p>Teste den Ablauf mit Beispieldaten in einem separaten Tab. Als Spielleitung kannst du Zuschauer, Mitspieler und Spielleitung ausprobieren.</p>${btn('Online-Demo öffnen','open-demo')}</section>`:''}<section class="panel"><h3>Tresen-Tablet</h3><p>Gesonderter Tresen-Benutzer mit Ausgabe, Kasse und Gastansicht. Dein Leitungskonto wird auf diesem Gerät abgemeldet.</p><button class="button light" data-action="start-tablet">Tresen-Tablet starten</button></section><div class="admin-grid"><section class="panel"><h3>Ablauf & Ergebnisse</h3><p class="legend">Fortlaufender Spielbetrieb. Freie Tische erhalten automatisch das nächste geeignete Spiel. Hier steuerst du nur die Übergänge zwischen den Turnierphasen.</p><div class="admin-actions">${state.phase!=='complete'?btn(nextLabel(state),'advance'):''}</div><label class="checkbox-label admin-toggle"><input id="self-scoring" type="checkbox" ${state.allowSelfScoring?'checked':''} ${!writable()?'disabled':''}>Mitspieler dürfen Ergebnisse ihrer eigenen Spiele eintragen und korrigieren</label><p class="legend">Gilt für alle Teams in der aktuellen Phase. Andere Spiele bleiben immer gesperrt.</p><div class="admin-actions">${btn('Turnier zurücksetzen','reset')}</div></section><section class="panel"><h3>Tische & Uhrzeiten</h3><p class="legend">Reduzieren ist auch während laufender Spiele möglich: Betroffene Spiele laufen zu Ende, danach bleibt der Tisch geschlossen. Vormerkungen werden neu verteilt.</p><div class="admin-actions">${btn('Tische jetzt einstellen','settings')}${btn('Umstellung planen','table-plan')}</div>${plans.map(p=>`<div class="user-row"><div><b>${p.count} Tische ab ${e(new Date(p.when).toLocaleString('de-DE'))}</b><small>Uhrzeit dieses Geräts</small></div><button class="text-button" data-action="cancel-plan" data-id="${e(p.id)}">Entfernen</button></div>`).join('')||'<p class="legend">Keine zeitgesteuerten Umstellungen geplant.</p>'}</section><section class="panel"><h3>Teams & Gruppenzuweisung</h3><p class="legend">Zuerst Teams unabhängig von Gruppen anlegen, anschließend die Gruppen A–H füllen. Namen bleiben im Turnier korrigierbar.</p><div class="admin-actions">${btn('Teams verwalten','show-teams')}${state.phase==='setup'?btn('Gruppen auslosen','shuffle'):''}</div>${state.phase==='setup'?`<div class="admin-actions">${!state.teams.length?btn('32 Teamplätze anlegen','slots'):''}${btn('Teams als CSV importieren','import')}</div>`:''}</section><section class="panel"><h3>Sicherung & Ausgabe</h3><div class="admin-actions">${btn('Sicherung herunterladen','export')}${btn('Sicherung wiederherstellen','restore')}${btn('Ansicht drucken','print')}${demo?btn('Beispieldaten neu laden','demo-reset'):''}</div></section></div>`;
 }
 
 function openDialog(title,content,form='',data={},submitLabel='Speichern'){
@@ -374,6 +413,8 @@ document.addEventListener('click',event=>{
 });
 function handleAction(action,id){
   switch(action){
+    case 'bar-access':if(board()&&!demo){const account=users.find(u=>u.uid===id);if(account&&confirm(`Tresenzugriff für ${account.name} ${account.barAccess?'entziehen':'erteilen'}? Die bisherige Kontorolle bleibt erhalten.`))void cloud.setBarAccess(id,!account.barAccess).then(()=>toast('Tresenberechtigung gespeichert.')).catch(error=>toast(humanError(error)));}break;
+    case 'start-tablet':void startTablet().catch(error=>toast(humanError(error)));break;
     case 'register-team':void chooseTournament(id).then(()=>{view='registration';syncLocation(true);render(true);});break;
     case 'show-tournaments':navigateView('tournaments');break;
     case 'team-history':if(canHistory()){view='history';render(true);const root=$('#club-feature-root');if(root){root.dataset.query=id;root.dataset.currentTeam=id;const t=state?.teams.find(t=>t.name===id);root.dataset.currentPlayers=JSON.stringify(t?[t.p1,t.p2]:[]);}}else toast('Bitte anmelden, um die Historie zu öffnen.');break;
@@ -395,6 +436,7 @@ function handleAction(action,id){
     case 'score':scoreDialog(id);break;
     case 'open-demo':if(!demo&&admin()){const url=new URL(liveAppURL());url.searchParams.set('demo','1');window.open(url.href,'_blank','noopener,noreferrer');}break;
     case 'login':
+      if(guestOnly)return;
       if(demo)return openDialog('Demo ausprobieren',`<p>Im gelben Banner kannst du Rollen und eigenes Team testen. Änderungen betreffen nur die Beispieldaten dieses Browsers. Echte Konten, PDF-Abgaben und E-Mails sind in der Demo gesperrt. Im Vorstandsbereich lässt sich die Mitgliederaufnahme mit einem erfundenen Antrag testen.</p>${onlineDemoRequested?`<a class="button light" href="${e(liveAppURL())}">Zum Live-Turnier</a>`:''}`);
       if(onlineDemoRequested&&user&&!user.isAnonymous)return openDialog('Leitungszugang erforderlich',`<p>Angemeldet: ${e(user.email)}. Für die Online-Demo wird die Rolle „Spielleitung“ oder „Vorstand“ benötigt. Konto und Passwort verwaltest du im Live-Turnier.</p><a class="button light" href="${e(liveAppURL())}">Zum Live-Turnier</a>`);
       if(user&&!user.isAnonymous)return openDialog('Dein Konto',`<p>${e(user.email)} · ${roleLabel(role)}</p>${teamId?`<p>Dein Team: ${name(teamId)}</p>`:''}<p class="legend">UID: ${e(user.uid)}</p>${role==='guest'?'<p>Der Vorstand kann dir Rolle und Team zuweisen.</p>':''}<div class="admin-actions">${btn('Passwort ändern','password-change')}<button class="button" data-action="logout">Abmelden</button></div><p class="legend">Passwörter sind weder für Spielleitung noch Vorstand einsehbar.</p>`);
@@ -459,6 +501,7 @@ document.addEventListener('change',event=>{
   if(target.id==='account-membership-filter'){accountMembershipFilter=target.value;renderAccounts();return;}
   if(target.dataset.accountSelect){target.checked?selectedAccounts.add(target.dataset.accountSelect):selectedAccounts.delete(target.dataset.accountSelect);renderAccounts();return;}
   if(target.id==='tournament-selector'){void chooseTournament(target.value,view==='board');return;}
+  if(target.id==='demo-bar-access'&&demo){barAccess=target.checked;render(true);}
   if(target.id==='demo-role'&&demo){if(!demoRoles().includes(target.value)){render();return;}role=target.value;teamId=role==='player'?(state?.teams[0]?.id??''):'';render();}
   if(target.id==='demo-team'&&demo){teamId=target.value;render();}
   if(target.id==='game-filter'){gameFilter=target.value;matchLimit=12;render();}
@@ -509,11 +552,11 @@ setInterval(()=>{if(state&&E.tablePlans(state).length){const tick=JSON.stringify
 async function start(){
   if(currentTournament()?.externalUrl||['history','people'].includes(view))ensureArchives().then(()=>{if(currentTournament()?.externalUrl||view==='history')render(true);}).catch(()=>{/* Der Originalspielplan bleibt als Link erreichbar. */});
   loadDocuments().then(()=>{if(view==='rules')render(true);if(view==='membership'&&$('#document-pages'))$('#document-pages').innerHTML=documentPages('statutes');}).catch(error=>toast(humanError(error)));
-  if(localDemo){loadDemoCatalog();updateDemoKey();if(!currentTournament()?.externalUrl)loadDemoState();render();}
+  if(localDemo){sessionStorage.removeItem('beerpong-tablet-force-logout');loadDemoCatalog();updateDemoKey();if(!currentTournament()?.externalUrl)loadDemoState();render();}
   else if(onlineDemoRequested){render();try{await cloud.connect({demoGate:true,onState:()=>{},onUsers:()=>{},onConnection:()=>{},onUser:u=>{if(user?.uid!==u?.uid){memberWorkflows.clear();if(view==='profile')$('#main').replaceChildren();}user=u;render();},onRole:r=>setDemoAccess(r),onError:error=>{demoGateError=humanError(error);if(error.code==='permission-denied')setDemoAccess('guest');else render();}});}catch(error){demoGateError=humanError(error);render();}}
   else{
     readStateCache();render();
-    try{const connectedTournamentId=needsLiveState()&&!currentTournament()?.externalUrl?selectedTournamentId:null;await cloud.connect({onAccessPending:pending=>{accessPending=pending;accessError='';render();},initialTournamentId:connectedTournamentId,onCatalog:rows=>{catalog=mergeTournamentCatalog(rows);catalogLoaded=true;render(view==='history');},onRegistrationSettings:rows=>{registrationSettings=rows;render();},onState:(s,sourceId)=>{if(sourceId&&sourceId!==selectedTournamentId)return;if(currentTournament()?.externalUrl)return;if(s&&s.schema!==2){toast('Dieser Turnierstand hat ein unbekanntes Format.');return;}state=s;try{if(s&&!currentTournament()?.archived)localStorage.setItem(stateCacheKey(),JSON.stringify(s));else localStorage.removeItem(stateCacheKey());}catch{}render();},onUser:u=>{if(user?.uid!==u?.uid){memberWorkflows.clear();if(view==='profile')$('#main').replaceChildren();}clearClubArchives();archiveLoad=null;clubAdministration.clear();user=u;watchOwnTeam();render();},onRole:(r,id,tid='main')=>{if(r!=='board'){registryManagement.clear();privateApplications=[];if($('#dialog-title')?.textContent==='Mitgliedsanträge'||['account','role'].includes($('#modal-form')?.dataset.form))$('#dialog').close();}if(role!==r||!cloud.historyApproved){clearClubArchives();archiveLoad=null;clubAdministration.clear();}role=r;assignedTeamId=id;assignedTournamentId=tid;refreshOwnTeam();render();},onUsers:list=>{users=list;render();},onConnection:connected=>{synced=connected;render();},onError:error=>toast(humanError(error))});cloudReady=true;requestedLiveId=connectedTournamentId;if(view==='history')render(true);watchOwnTeam();cloud.watchClubSettings(settings=>{clubSettings=settings;setContributionRates(settings.contributionRates);window.dispatchEvent(new Event('club-settings'));render(['imprint','privacy'].includes(view));},error=>toast(humanError(error)));syncLiveState();}catch(error){accessPending=false;accessError=humanError(error);toast(`Firebase konnte nicht geladen werden: ${accessError}`);render(true);}
+    try{const connectedTournamentId=needsLiveState()&&!currentTournament()?.externalUrl?selectedTournamentId:null;await cloud.connect({forceSignedOut:sessionStorage.getItem('beerpong-tablet-force-logout')==='1',publicOnly:guestOnly,onAccessPending:pending=>{accessPending=pending;accessError='';render();},initialTournamentId:connectedTournamentId,onCatalog:rows=>{catalog=mergeTournamentCatalog(rows);catalogLoaded=true;render(view==='history');},onRegistrationSettings:rows=>{registrationSettings=rows;render();},onState:(s,sourceId)=>{if(sourceId&&sourceId!==selectedTournamentId)return;if(currentTournament()?.externalUrl)return;if(s&&s.schema!==2){toast('Dieser Turnierstand hat ein unbekanntes Format.');return;}state=s;try{if(s&&!currentTournament()?.archived)localStorage.setItem(stateCacheKey(),JSON.stringify(s));else localStorage.removeItem(stateCacheKey());}catch{}render();},onUser:u=>{if(user?.uid!==u?.uid){memberWorkflows.clear();if(view==='profile')$('#main').replaceChildren();}clearClubArchives();archiveLoad=null;clubAdministration.clear();user=u;watchOwnTeam();render();},onRole:(r,id,tid='main',bar=false)=>{barAccess=bar;if(r!=='board'){registryManagement.clear();privateApplications=[];if($('#dialog-title')?.textContent==='Mitgliedsanträge'||['account','role'].includes($('#modal-form')?.dataset.form))$('#dialog').close();}if(role!==r||!cloud.historyApproved){clearClubArchives();archiveLoad=null;clubAdministration.clear();}role=r;assignedTeamId=id;assignedTournamentId=tid;refreshOwnTeam();render();},onUsers:list=>{users=list;render();},onConnection:connected=>{synced=connected;render();},onError:error=>toast(humanError(error))});sessionStorage.removeItem('beerpong-tablet-force-logout');cloudReady=true;syncJhvWindow();syncEventOperations();requestedLiveId=connectedTournamentId;if(view==='history')render(true);watchOwnTeam();cloud.watchClubSettings(settings=>{clubSettings=settings;setContributionRates(settings.contributionRates);window.dispatchEvent(new Event('club-settings'));render(['imprint','privacy'].includes(view));},error=>toast(humanError(error)));syncLiveState();}catch(error){accessPending=false;accessError=humanError(error);toast(`Firebase konnte nicht geladen werden: ${accessError}`);render(true);}
   }
   if('serviceWorker'in navigator&&(location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname)))installUpdates().catch(()=>toast('Die Offline-Ansicht konnte nicht eingerichtet werden.'));
 }
@@ -538,7 +581,7 @@ document.querySelector('#dialog').addEventListener('close',()=>{privateApplicati
 
 async function downloadPrivatePDF(item){if(!item||!board())return;try{const bytes=item.pdf??await cloud.getMembershipPDF(item.id);if(!board())return;const url=URL.createObjectURL(new Blob([bytes.toUint8Array()],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=item.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(err){toast(humanError(err));}}
 
-function accountManagementView(){return `<section class="panel"><h3>Benutzer & Teamzuordnung</h3>${demo?'<p class="notice">Echte Konten sind in der Demo deaktiviert. Oben lassen sich Rolle und eigenes Team testen.</p>':`<p class="legend">Konten gelten für den ganzen Verein. Die Teamzuordnung bezieht sich auf das ausgewählte Turnier.</p><details class="account-help"><summary>Hinweis zur letzten Anmeldung</summary><p class="legend">„Noch nicht erfasst“ bedeutet nicht, dass die Person sich nie angemeldet hat. Angezeigt wird der zuletzt erfasste persönliche Anmeldezeitpunkt.</p></details><div class="admin-actions">${btn('Konto anlegen','account-add')}${btn('Vorhandenes Konto zuweisen','role-add')}</div>${filteredAccounts().map(u=>`<article class="account-card"><div class="account-identity">${!u.disabled&&!u.lastAppLoginAt?'<label class="checkbox-label"><input type="checkbox" data-account-select="'+e(u.uid)+'" '+(selectedAccounts.has(u.uid)?'checked':'')+'>Für Passwortlink auswählen</label>':''}<div class="account-name-role"><b>${e(u.name)}</b>${accountMembershipBadge(u)}<span class="account-role-context">Rolle: ${accountRoleBadge(u.role)}</span></div><small>${e(u.email)}${u.teamId?` · ${e(catalog.find(t=>t.id===(u.tournamentId??'main'))?.title??u.tournamentId??'main')} · ${e((u.tournamentId??'main')===selectedTournamentId?(team(u.teamId)?.name??'Team fehlt'):'Team zugeordnet')}`:''}</small><small class="account-last-login">Letzte Anmeldung: ${e(formatAppLogin(u.lastAppLoginAt))}</small></div><div class="account-actions"><button class="text-button" data-action="role-edit" data-id="${e(u.uid)}">Bearbeiten</button><button class="text-button" data-action="account-invite" data-id="${e(u.uid)}">Passwortlink senden</button>${u.uid!==user?.uid?`<button class="text-button" data-action="account-remove" data-id="${e(u.uid)}">${u.disabled?'Gesperrt · Bereinigung fortsetzen':'Vereinszugriff entfernen'}</button>`:''}</div></article>`).join('')}`}</section>`;}
+function accountManagementView(){return `<section class="panel"><h3>Benutzer & Teamzuordnung</h3>${demo?'<p class="notice">Echte Konten sind in der Demo deaktiviert. Oben lassen sich Rolle und eigenes Team testen.</p>':`<p class="legend">Konten gelten für den ganzen Verein. Die Teamzuordnung bezieht sich auf das ausgewählte Turnier.</p><details class="account-help"><summary>Hinweis zur letzten Anmeldung</summary><p class="legend">„Noch nicht erfasst“ bedeutet nicht, dass die Person sich nie angemeldet hat. Angezeigt wird der zuletzt erfasste persönliche Anmeldezeitpunkt.</p></details><div class="admin-actions">${btn('Konto anlegen','account-add')}${btn('Vorhandenes Konto zuweisen','role-add')}</div>${filteredAccounts().map(u=>`<article class="account-card"><div class="account-identity">${!u.disabled&&!u.lastAppLoginAt?'<label class="checkbox-label"><input type="checkbox" data-account-select="'+e(u.uid)+'" '+(selectedAccounts.has(u.uid)?'checked':'')+'>Für Passwortlink auswählen</label>':''}<div class="account-name-role"><b>${e(u.name)}</b>${accountMembershipBadge(u)}<span class="account-role-context">Rolle: ${accountRoleBadge(u.role)}</span>${u.role==='board'||u.barAccess?'<span class="event-capability">Tresenzugriff</span>':''}</div><small>${e(u.email)}${u.teamId?` · ${e(catalog.find(t=>t.id===(u.tournamentId??'main'))?.title??u.tournamentId??'main')} · ${e((u.tournamentId??'main')===selectedTournamentId?(team(u.teamId)?.name??'Team fehlt'):'Team zugeordnet')}`:''}</small><small class="account-last-login">Letzte Anmeldung: ${e(formatAppLogin(u.lastAppLoginAt))}</small></div><div class="account-actions">${!u.disabled&&u.role!=='board'?`<button class="text-button" data-action="bar-access" data-id="${e(u.uid)}">Tresenzugriff ${u.barAccess?'entziehen':'erteilen'}</button>`:''}<button class="text-button" data-action="role-edit" data-id="${e(u.uid)}">Bearbeiten</button><button class="text-button" data-action="account-invite" data-id="${e(u.uid)}">Passwortlink senden</button>${u.uid!==user?.uid?`<button class="text-button" data-action="account-remove" data-id="${e(u.uid)}">${u.disabled?'Gesperrt · Bereinigung fortsetzen':'Vereinszugriff entfernen'}</button>`:''}</div></article>`).join('')}`}</section>`;}
 
 function filteredAccounts(){return filterAccountDirectory(users,{search:accountSearch,status:accountFilter,role:accountRoleFilter,membership:accountMembershipFilter});}
 function accountSummary(){const s=accountUsageStats(users);return '<p>'+s.total+' Konten · '+s.logged+' mit erfasster Anmeldung · '+s.unknown+' ohne erfasste Anmeldung</p>';}
@@ -553,4 +596,20 @@ function renderAccounts(){
  $('#main').innerHTML='<button class="button light" data-view="board">Vorstand</button>'+usage+'<div id="member-invitations-slot"></div>'+tools+accountManagementView();memberInvitations.mount($('#member-invitations-slot'));$('#main').querySelectorAll('details').forEach(d=>{if(opened.includes(d.querySelector('summary')?.textContent))d.open=true;});if(focus){$('#account-search').focus({preventScroll:true});$('#account-search').setSelectionRange(...position);}
 }
 
-function boardView(){return '<div class="section-head"><div><p class="eyebrow">NUR FÜR DEN VORSTAND</p><h2>Vorstand.</h2></div></div><div id="club-feature-root"></div><div id="board-event-meta">'+boardTournamentPanel()+'</div><section class="panel"><h3>Mitglieder</h3><p>Mitgliederverzeichnis, Beiträge, Aufnahmeanträge und beantragte Datenänderungen.</p><div class="admin-actions"><button class="button light" data-view="members">Mitglieder verwalten</button><a class="button light" href="?bereich=mitglieder-verwalten&filter=action">Mitgliedsbeiträge</a><button class="button light" data-view="applications">Mitgliedsanträge & Änderungen</button></div></section><section class="panel"><h3>Benutzerkonten & Teamzuordnung</h3><div id="board-account-summary">'+accountSummary()+'</div><button class="button light" data-view="accounts">Benutzerkonten verwalten</button></section><div id="board-settings-slot"></div><section class="panel demo-entry"><h3>Turnier ausprobieren</h3><p>'+(demo?'Du arbeitest mit lokalen Beispieldaten.':'Teste den Turnierablauf in einem separaten Tab mit Beispieldaten.')+'</p>'+(!demo?btn('Online-Demo öffnen','open-demo'):'')+'</section>';}
+function boardView(){return '<div class="section-head"><div><p class="eyebrow">NUR FÜR DEN VORSTAND</p><h2>Vorstand.</h2></div></div><div id="club-feature-root"></div><section class="panel"><h3>Veranstaltung vor Ort</h3><div class="admin-actions"><button class="button light" data-view="jhv">JHV-Anwesenheit</button><button class="button light" data-view="bar">Tresen & Ausgabe</button><button class="button light" data-action="start-tablet">Tresen-Tablet starten</button></div><p class="legend">Für das gemeinsame Tablet: Leitungskonto abmelden und einen gesonderten Tresen-Benutzer starten.</p></section><div id="board-event-meta">'+boardTournamentPanel()+'</div><section class="panel"><h3>Mitglieder</h3><p>Mitgliederverzeichnis, Beiträge, Aufnahmeanträge und beantragte Datenänderungen.</p><div class="admin-actions"><button class="button light" data-view="members">Mitglieder verwalten</button><a class="button light" href="?bereich=mitglieder-verwalten&filter=action">Mitgliedsbeiträge</a><button class="button light" data-view="applications">Mitgliedsanträge & Änderungen</button></div></section><section class="panel"><h3>Benutzerkonten & Teamzuordnung</h3><div id="board-account-summary">'+accountSummary()+'</div><button class="button light" data-view="accounts">Benutzerkonten verwalten</button></section><div id="board-settings-slot"></div><section class="panel demo-entry"><h3>Turnier ausprobieren</h3><p>'+(demo?'Du arbeitest mit lokalen Beispieldaten.':'Teste den Turnierablauf in einem separaten Tab mit Beispieldaten.')+'</p>'+(!demo?btn('Online-Demo öffnen','open-demo'):'')+'</section>';}
+
+// Getrennter Dokumentwechsel entfernt auch den privaten Firestore-Arbeitsspeicher.
+async function startTablet(){
+ if(!admin()||tabletStarting)return;
+ if(guestOnly)return;
+ if(demo&&cloud.configured)throw Error('Den Tablet-Modus bitte lokal oder im Live-Turnier testen. Die normale Online-Demo bleibt unverändert.');
+ if(isReadOnly())throw Error('Bitte zuerst ein aktuelles Turnier auswählen.');
+ if(!confirm('Tresen-Tablet für dieses Turnier starten? Dein Leitungskonto wird auf diesem Gerät abgemeldet. Nach Verlassen oder Neuladen muss ein Leitungskonto den Tresen erneut starten.'))return;
+ tabletStarting=true;stopRosterSync();stopRosterSync=()=>{};rosterWatchKey='';stopMembership();stopMembership=()=>{};membershipWatchKey='';ownMembership=false;jhvWindowWatcher?.stop();jhvWindowWatcher=null;jhvWindowKey='';memberInvitations.clear();clearClubArchives();archiveLoad=null;eventOperations.clear();registryManagement.clear();memberWorkflows.clear();clubAdministration.clear();notifications.clear();privateApplications=[];users=[];$('#dialog').close();render(true);
+ try{
+  if(demo){sessionStorage.setItem(BAR_HANDOVER_KEY,JSON.stringify({uid:'demo-tablet',tournamentId:selectedTournamentId,title:currentTournament()?.title??'Demo',issuedAt:Date.now(),demo:true}));sessionStorage.setItem('beerpong-tablet-return-logout','1');}
+  else await cloud.startBarTablet(selectedTournamentId);
+  location.replace(new URL('tresen.html',location.href).href);
+ }catch(error){tabletStarting=false;try{if(!demo&&board())users=await cloud.listAccounts();}catch{}render(true);throw error;}
+}
+window.addEventListener('pageshow',event=>{if(event.persisted&&sessionStorage.getItem('beerpong-tablet-return-logout'))location.reload();});
