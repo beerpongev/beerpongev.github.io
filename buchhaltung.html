@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Buchhaltung · Beerpong Academy e.V.</title>
+  <link rel="stylesheet" href="bookkeeping.css">
+<script src="theme-bootstrap.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden"><defs>
+    <symbol id="i-brand" viewBox="0 0 24 24"><path d="m4 6 8 13 8-13M8 6l4 7 4-7"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5M3 9h18M5 10v8m5-8v8m4-8v8m5-8v8M3 21h18M3 18h18"/></symbol>
+    <symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M17 6V4H6a3 3 0 0 0-3 3m18 5h-6v4h6m-3-2h.01"/></symbol>
+    <symbol id="i-total" viewBox="0 0 24 24"><path d="M4 19V9m5 10V5m6 14v-7m5 7V3M2 21h20"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-transfer" viewBox="0 0 24 24"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16m-4-4 4 4 4-4M14 5h7m-7 6h5m-5 6h3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18M5 6h14M5 6l-3 7h6L5 6Zm14 0-3 7h6l-3-7ZM8 21h8"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 4v3"/></symbol>
+  </defs></svg>
+
+  <header class="topbar">
+    <div class="shell">
+      <a class="brand" href="index.html"><img id="bookkeeping-logo" src="brand/legacy/logo.png" alt="Beerpong Academy e.V."></a>
+      <div class="topbar-right"><a class="button small" href="index.html?bereich=vorstand">← Vorstand</a><button class="button small" id="bookkeeping-logout" hidden>Abmelden</button></div>
+    </div>
+  </header>
+
+  <section id="access-gate" class="shell"><div class="ledger access-panel"><h1>Buchhaltung</h1><p id="access-message" role="status">Vorstandsberechtigung wird geprüft …</p><a class="button" href="index.html?bereich=vorstand">Zur Anmeldung / zum Vorstand</a></div></section>
+<main class="shell" id="finance-main" hidden>
+<section id="setup-gate" class="ledger access-panel" hidden><p class="eyebrow">Geschützte Vereinsbuchhaltung</p><h1>Mit euren Anfangsbeständen starten</h1><p>Noch keine Buchungen oder Belege vorhanden. Lege zuerst den bestätigten Bank- und Kassenbestand vor der ersten Buchung fest. Der Abrechnungszeitraum richtet sich nach eurem Turnierabschluss.</p><button class="button primary" type="button" id="start-setup">Buchhaltung einrichten</button></section>
+<div id="finance-content" hidden>
+    <p class="eyebrow">Vorstand / Finanzen</p>
+    <div class="heading-row">
+      <div>
+        <div class="title-line"><h1>Buchhaltung</h1><span class="badge" id="bookkeeping-mode">Vorstand</span></div>
+        <p class="heading-copy">Vereinskasse, persönliche Auslagen und Belege im Überblick.</p>
+      </div>
+      <div class="actions" aria-label="Neue Buchung">
+        <button class="button primary" id="add-income" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Einnahme erfassen</button>
+        <button class="button" id="add-expense" type="button"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg>Ausgabe erfassen</button>
+        <button class="button" id="add-transfer" type="button"><svg class="icon" aria-hidden="true"><use href="#i-transfer"/></svg>Umbuchung</button>
+      </div>
+    </div>
+
+    <div class="bookkeeping-utility"><p id="save-status" role="status"></p><button type="button" class="button small" id="open-settings">Zeitraum & Anfangsbestände</button><button type="button" class="button small" id="refresh-bookkeeping">Aktualisieren</button></div><p class="body-status" id="bookkeeping-warning"></p><section aria-label="Kontostände und Zeitraumübersicht">
+      <div class="summary-grid">
+        <article class="summary-card">
+          <div class="summary-top"><span>Bankkonto</span><svg class="icon" aria-hidden="true"><use href="#i-bank"/></svg></div>
+          <p class="balance" id="bank-balance">0,00 €</p><p class="card-note">Alle Buchungen</p>
+        </article>
+        <article class="summary-card">
+          <div class="summary-top"><span>Barkasse</span><svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg></div>
+          <p class="balance" id="cash-balance">0,00 €</p><p class="card-note">Alle Buchungen</p>
+        </article>
+        <article class="summary-card total">
+          <div class="summary-top"><span>Gesamtbestand</span><svg class="icon" aria-hidden="true"><use href="#i-total"/></svg></div>
+          <p class="balance" id="total-balance">0,00 €</p><p class="card-note">Bankkonto + Barkasse</p>
+        </article>
+        <article class="summary-card">
+          <div class="summary-top"><span>Einnahmen / Ausgaben</span></div>
+          <div class="period-values">
+            <div class="period-item"><div class="period-value income" id="period-income">0,00 €</div><p class="period-label">Einnahmen</p></div>
+            <div class="period-item"><div class="period-value expense" id="period-expense">0,00 €</div><p class="period-label">Ausgaben</p></div>
+          </div>
+          <p class="card-note" id="period-description">Demo 2026/27 · Alle Konten</p>
+        </article>
+      </div>
+      <div class="summary-caption">
+        <p id="opening-caption"></p>
+        <button type="button" class="button small" id="open-reconcile"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg>Abgleich</button>
+      </div>
+    </section>
+
+    <nav class="finance-tabs" aria-label="Buchhaltungsbereiche">
+  <button type="button" class="active" id="tab-ledger" aria-pressed="true">Buchungen <span id="pending-count" class="count-badge"></span></button>
+  <button type="button" id="tab-persons" aria-pressed="false">Personenabrechnung <span id="persons-count" class="count-badge"></span></button>
+  <button type="button" id="tab-receipts" aria-pressed="false">Beleg-Eingang <span id="inbox-count" class="count-badge"></span></button>
+</nav>
+<section id="persons-section" class="ledger extra-section" hidden aria-labelledby="persons-title">
+  <div class="ledger-header"><div><h2 id="persons-title">Auslagen & Einnahmen je Person</h2><p class="section-description">Offene Ausgleiche über alle Abrechnungszeiträume. Bank und Barkasse ändern sich erst bei der tatsächlichen Übergabe oder Überweisung.</p></div><button type="button" id="add-person" class="button small">Person ergänzen</button></div>
+  <div id="person-cards" class="person-grid"></div><div class="personal-history" id="settlement-history"></div>
+</section>
+<section id="receipts-section" class="ledger extra-section" hidden aria-labelledby="receipts-title">
+  <div class="ledger-header"><div><h2 id="receipts-title">Beleg-Eingang</h2><p class="section-description">PDFs und Belegfotos einzeln oder gesammelt erfassen. Dateinamen liefern Vorschläge, keine bestätigten Buchungen.</p></div><button type="button" id="inbox-upload" class="button primary small">Belege auswählen</button></div>
+  <input type="file" id="inbox-files" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" multiple hidden>
+  <div class="inbox-toolbar"><label class="check-label"><input type="checkbox" id="inbox-select-all">Alle freien Belege</label><label class="batch-date-label" for="inbox-date">Belegdatum, falls noch unbekannt<input type="date" id="inbox-date"></label><button type="button" class="button small" id="inbox-group">Auswahl gemeinsam erfassen</button><button type="button" class="button small" id="inbox-drafts">Einzeln vormerken</button><button type="button" class="button small" id="receipts-export">Benannte Belege als ZIP</button></div>
+  <p class="section-message" id="inbox-message" role="status"></p><div id="inbox-list"></div>
+</section>
+<section id="ledger-section" class="ledger" aria-labelledby="ledger-title">
+      <div class="ledger-header">
+        <div class="ledger-title"><h2 id="ledger-title">Buchungen</h2><span class="count-badge" id="transaction-count" aria-label="Anzahl angezeigter Buchungen">11</span></div>
+        <button class="button small" type="button" id="bookkeeping-export">CSV exportieren</button>
+      </div>
+      <form id="filter-form" role="search" aria-label="Buchungen filtern">
+      <div class="period-filters">
+        <div class="filter-field"><label for="period-filter">Abrechnungszeitraum</label><select id="period-filter"></select></div>
+        <div class="filter-field"><label for="date-from">Von (einschließlich)</label><input id="date-from" type="date" min="0001-01-01" max="9999-12-31" value="2026-01-05" required aria-describedby="filter-range-error"></div>
+        <div class="filter-field"><label for="date-to">Bis / Abschlussstichtag</label><input id="date-to" type="date" min="0001-01-01" max="9999-12-31" value="2027-01-04" required aria-describedby="filter-range-error"></div>
+      </div>
+      <p class="range-error" id="filter-range-error" role="alert"></p>
+      <div class="filters">
+        <div class="filter-field search-field"><label for="search">Suchen</label><div class="search-input"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Buchungstext, Kategorie oder Beleg …" autocomplete="off"></div></div>
+        <div class="filter-field"><label for="account-filter">Konto</label><select id="account-filter"><option value="all">Alle Konten</option><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select></div>
+        <div class="filter-field"><label for="type-filter">Art</label><select id="type-filter"><option value="all">Alle Arten</option><option value="income">Einnahmen</option><option value="expense">Ausgaben</option><option value="transfer">Umbuchungen</option><option value="settlement">Persönliche Ausgleiche</option><option value="reversal">Stornos</option></select></div>
+      <div class="filter-field"><label for="state-filter">Status</label><select id="state-filter"><option value="all">Alle Vorgänge</option><option value="pending">Nur vorgemerkt</option><option value="open">Persönlicher Ausgleich offen</option><option value="settled">Mit Person abgerechnet</option><option value="paid">Direkte Geldbewegungen</option></select></div></div></form>
+      <div class="table-wrap" id="table-wrap">
+        <table class="transaction-table" aria-label="Buchungen, absteigend nach Datum">
+          <colgroup><col class="date"><col class="text"><col class="category"><col class="account"><col class="money"><col class="money"></colgroup>
+          <thead><tr><th scope="col">Datum</th><th scope="col">Buchungstext / Beleg</th><th scope="col">Kategorie</th><th scope="col">Konto</th><th scope="col" class="money">Einnahme</th><th scope="col" class="money">Ausgabe</th></tr></thead>
+          <tbody id="transaction-rows"></tbody>
+        </table>
+      </div>
+      <div class="empty-state" id="empty-state" hidden><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><h3>Keine Buchungen gefunden</h3><p>Die Auswahl enthält keine passenden Einträge.</p><button class="button small" id="reset-filters" type="button">Filter zurücksetzen</button></div>
+      <div class="ledger-footer"><span id="list-description">11 Buchungen · Demo 2026/27 · Alle Konten</span><span>Vormerkungen ohne Geldfluss. Ausgleiche zählen keine Einnahmen oder Ausgaben doppelt.</span></div>
+    </section>
+    <p class="demo-note"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span><span id="persistence-hint">Vereinsdaten werden ausschließlich im geschützten Vorstandsbereich gespeichert.</span></span></p>
+  <details class="finance-audit"><summary>Änderungsjournal</summary><div id="bookkeeping-audit"></div></details></div></main>
+
+  <dialog id="booking-dialog" aria-labelledby="booking-dialog-title" aria-describedby="booking-dialog-description">
+    <div class="dialog-header">
+      <div><span class="dialog-kicker">Neue Buchung</span><h2 id="booking-dialog-title">Einnahme erfassen</h2><p id="booking-dialog-description">Betrag und Buchungsdetails eintragen.</p></div>
+      <button class="icon-button" id="close-booking" type="button" aria-label="Buchungsdialog schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <form id="booking-form" novalidate>
+      <div class="dialog-content">
+        <p class="transfer-note" id="transfer-note" hidden><svg class="icon" aria-hidden="true"><use href="#i-transfer"/></svg>Ein Vorgang, zwei Konten. Der Gesamtbestand bleibt gleich.</p>
+        <div class="form-grid">
+          <div class="field"><label for="booking-date">Datum</label><input id="booking-date" name="date" type="date" min="0001-01-01" max="9999-12-31" required aria-describedby="booking-date-error"><p class="error" id="booking-date-error"></p></div>
+          <div class="field"><label for="booking-amount">Betrag</label><div class="input-unit"><input id="booking-amount" name="amount" type="text" inputmode="decimal" placeholder="0,00" maxlength="20" autocomplete="off" required aria-describedby="amount-help booking-amount-error"><span aria-hidden="true">€</span></div><p class="help" id="amount-help">Positiv eingeben, z. B. 12,50.</p><p class="error" id="booking-amount-error"></p></div>
+          <div class="field" id="regular-account-field"><label for="booking-account">Konto</label><select id="booking-account" name="account" required aria-describedby="booking-account-error"><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select><p class="error" id="booking-account-error"></p></div>
+          <div class="field" id="category-field"><label for="booking-category">Kategorie</label><select id="booking-category" name="category" required aria-describedby="booking-category-error"></select><p class="error" id="booking-category-error"></p></div>
+          <div class="field" id="source-field" hidden><label for="transfer-source">Von</label><select id="transfer-source" name="source" aria-describedby="transfer-source-error" disabled><option value="cash">Barkasse</option><option value="bank">Bankkonto</option></select><p class="error" id="transfer-source-error"></p></div>
+          <div class="field" id="target-field" hidden><label for="transfer-target">Nach</label><select id="transfer-target" name="target" aria-describedby="transfer-target-error" disabled><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select><p class="error" id="transfer-target-error"></p></div>
+          <div class="field full"><label for="booking-text">Buchungstext</label><input id="booking-text" name="text" type="text" maxlength="120" placeholder="Wofür wurde gebucht?" required aria-describedby="booking-text-error"><p class="error" id="booking-text-error"></p></div>
+          <div class="field full"><label for="booking-receipt">Belegnummer <span class="optional">optional</span></label><input id="booking-receipt" name="receipt" type="text" maxlength="40" placeholder="z. B. B-2026-012" aria-describedby="booking-receipt-error"><p class="error" id="booking-receipt-error"></p></div>
+        </div>
+        <p class="form-notice"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Speicherung nur in dieser geöffneten Vorschau.</p>
+      </div>
+      <div class="dialog-footer"><button class="button" type="button" id="cancel-booking">Abbrechen</button><button class="button primary" type="submit" id="save-booking"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="save-booking-label">Einnahme erfassen</span></button></div>
+    </form>
+  </dialog>
+
+  <dialog id="reconcile-dialog" aria-labelledby="reconcile-title" aria-describedby="reconcile-description">
+    <div class="dialog-header"><div><span class="dialog-kicker">Bestände prüfen</span><h2 id="reconcile-title">Abgleich</h2><p id="reconcile-description">Kontoauszug oder gezähltes Bargeld vergleichen.</p></div><button class="icon-button" id="close-reconcile" type="button" aria-label="Abgleich schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <form id="reconcile-form" novalidate>
+      <div class="dialog-content">
+        <div class="reconcile-account"><div class="reconcile-heading"><h3><svg class="icon" aria-hidden="true"><use href="#i-bank"/></svg>Bankkonto</h3><span class="book-balance">Rechnerisch <strong id="reconcile-bank-balance"></strong></span></div><div class="field"><label for="actual-bank">Iststand in Euro <span class="optional">optional</span></label><div class="input-unit"><input id="actual-bank" type="text" inputmode="decimal" maxlength="21" autocomplete="off" placeholder="0,00" aria-describedby="actual-bank-help actual-bank-error"><span aria-hidden="true">€</span></div><p class="help" id="actual-bank-help">Bei Bedarf auch negativ, z. B. −20,00.</p><p class="error" id="actual-bank-error"></p></div><div class="difference-result" id="bank-difference-row" hidden><span>Iststand − rechnerischer Bestand</span><span class="difference-value" id="bank-difference"></span></div></div>
+        <div class="reconcile-account"><div class="reconcile-heading"><h3><svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg>Barkasse</h3><span class="book-balance">Rechnerisch <strong id="reconcile-cash-balance"></strong></span></div><div class="field"><label for="actual-cash">Gezählter Iststand in Euro <span class="optional">optional</span></label><div class="input-unit"><input id="actual-cash" type="text" inputmode="decimal" maxlength="20" autocomplete="off" placeholder="0,00" aria-describedby="actual-cash-error"><span aria-hidden="true">€</span></div><p class="error" id="actual-cash-error"></p></div><div class="difference-result" id="cash-difference-row" hidden><span>Iststand − rechnerischer Bestand</span><span class="difference-value" id="cash-difference"></span></div></div>
+        <p class="error" id="reconcile-error" role="alert"></p><p class="reconcile-info" id="reconcile-result" aria-live="polite">Mindestens einen Iststand eintragen. Der Abgleich erstellt keine Buchung.</p>
+      </div>
+      <div class="dialog-footer"><button class="button" id="cancel-reconcile" type="button">Schließen</button><button class="button primary" id="calculate-reconcile" type="submit">Differenz anzeigen</button></div>
+    </form>
+  </dialog>
+
+  
+<template id="extra-booking-fields">
+  <div class="field full" id="flow-field"><label for="booking-flow">Wie ist der Vorgang bezahlt?</label><select id="booking-flow"><option value="pending">Nur vormerken – noch nicht bezahlt / prüfen</option><option value="personal">Privat ausgelegt / Einnahme bei einer Person</option><option value="direct">Über Bankkonto oder Barkasse bezahlt / erhalten</option></select><p class="help" id="flow-help">Eine Vormerkung verändert keine Bestände und keine bezahlten Einnahmen oder Ausgaben.</p></div>
+  <div class="field" id="person-field" hidden><label for="booking-person">Ausgelegt / eingenommen von</label><select id="booking-person"></select><p class="error" id="booking-person-error"></p></div>
+  <div class="field" id="payment-date-field"><label for="booking-payment-date">Tatsächliches Zahlungsdatum</label><input id="booking-payment-date" type="date"><p class="error" id="booking-payment-date-error"></p></div>
+  <div class="field full" id="reference-field"><label for="booking-reference-total">Gesamtbetrag laut Beleg(en) <span class="optional">optional</span></label><div class="input-unit"><input id="booking-reference-total" type="text" inputmode="decimal" placeholder="Bei einem Vereinsanteil ggf. höher"><span>€</span></div><p class="error" id="booking-reference-total-error"></p></div>
+  <div class="field full" id="allocation-field"><label for="booking-allocation">Hinweis zum Vereinsanteil / zur Abrechnung</label><input id="booking-allocation" type="text" maxlength="500" placeholder="z. B. Vereinsanteil ohne private Artikel; Pfand separat"><p class="error" id="booking-allocation-error"></p></div>
+  <div class="field full" id="attachments-field"><label for="booking-files">Belege anhängen <span class="optional">mehrere Dateien möglich</span></label><input type="file" id="booking-files" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp" multiple><p class="help">PDF, JPG, PNG oder WebP; bis 10 MB je Datei. Originalinhalt bleibt erhalten.</p><p class="error" id="booking-files-error"></p><div id="booking-file-list" class="attachment-list"></div><p class="help" id="filename-preview"></p><p id="attachment-warning" class="receipt-warning" hidden></p></div>
+</template>
+<dialog id="payment-dialog" aria-labelledby="payment-title"><div class="dialog-header"><div><span class="dialog-kicker">Vorgemerkter Vorgang</span><h2 id="payment-title">Zahlung erfassen</h2><p id="payment-description"></p></div><button type="button" class="icon-button" data-close="payment-dialog" aria-label="Schließen">×</button></div><form id="payment-form" novalidate><div class="dialog-content"><div class="form-grid"><div class="field full"><label for="payment-mode">Zahlungsweg</label><select id="payment-mode"><option value="personal">Privat ausgelegt / bei Person eingegangen</option><option value="direct">Bankkonto oder Barkasse</option></select></div><div class="field"><label for="payment-date">Tatsächliches Zahlungsdatum</label><input type="date" id="payment-date" required></div><div class="field" id="payment-person-field"><label for="payment-person">Person</label><select id="payment-person"></select></div><div class="field" id="payment-account-field" hidden><label for="payment-account">Konto</label><select id="payment-account"><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select></div><div class="field full"><label for="payment-note">Vereinsanteil / Abrechnungshinweis</label><input type="text" id="payment-note" maxlength="500"></div></div><p id="payment-error" class="error" role="alert"></p></div><div class="dialog-footer"><button type="button" class="button" data-close="payment-dialog">Abbrechen</button><button type="submit" class="button primary">Zahlung als erfolgt erfassen</button></div></form></dialog>
+<dialog id="settlement-dialog" aria-labelledby="settlement-title" class="wide-dialog"><div class="dialog-header"><div><span class="dialog-kicker">Persönliche Abrechnung</span><h2 id="settlement-title">Ausgleich</h2><p>Belege auswählen und den Saldo prüfen. Erst nach erfolgter Zahlung als ausgeglichen erfassen.</p></div><button type="button" class="icon-button" data-close="settlement-dialog" aria-label="Schließen">×</button></div><form id="settlement-form" novalidate><div class="dialog-content"><label class="check-label"><input type="checkbox" id="settlement-all" checked>Alle offenen Vorgänge auswählen</label><div id="settlement-items" class="settlement-items"></div><div id="settlement-summary" class="settlement-summary" aria-live="polite"></div><div class="form-grid"><div class="field"><label for="settlement-date">Datum des tatsächlichen Ausgleichs</label><input type="date" id="settlement-date" required></div><div class="field" id="settlement-account-field"><label for="settlement-account">Über welches Vereinskonto?</label><select id="settlement-account"><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select></div></div><p class="help">Der Ausgleich ist keine erneute Einnahme oder Ausgabe. Es wird keine Banküberweisung ausgelöst.</p><p id="settlement-error" class="error" role="alert"></p></div><div class="dialog-footer"><button type="button" class="button" id="settlement-csv">Übersicht als CSV</button><button type="button" class="button" data-close="settlement-dialog">Schließen</button><button type="submit" class="button primary" id="settlement-save">Ausgleich als erfolgt erfassen</button></div></form></dialog>
+<dialog id="person-dialog" aria-labelledby="person-title"><div class="dialog-header"><div><h2 id="person-title">Person ergänzen</h2><p>Auch weitere Personen können Auslagen abrechnen.</p></div><button type="button" class="icon-button" data-close="person-dialog" aria-label="Schließen">×</button></div><form id="person-form" novalidate><div class="dialog-content"><div class="field"><label for="person-name">Vorname und Nachname</label><input type="text" id="person-name" maxlength="80" required></div><p id="person-error" class="error" role="alert"></p></div><div class="dialog-footer"><button type="button" class="button" data-close="person-dialog">Abbrechen</button><button type="submit" class="button primary">Person ergänzen</button></div></form></dialog>
+
+<dialog id="settings-dialog" class="wide-dialog" aria-labelledby="settings-title"><div class="dialog-header"><div><span class="dialog-kicker">Einrichtung</span><h2 id="settings-title">Zeitraum & Anfangsbestände</h2><p>Bestände am Beginn des Eröffnungsstichtags, vor den ersten erfassten Geldbewegungen.</p></div><button type="button" class="icon-button" data-close="settings-dialog" aria-label="Schließen">×</button></div><form id="settings-form" novalidate><div class="dialog-content"><div class="form-grid"><div class="field full"><label for="settings-opening-date">Eröffnungsstichtag der Buchhaltung</label><input id="settings-opening-date" type="date" required></div><div class="field"><label for="settings-bank">Bestätigter Bank-Anfangsbestand (€)</label><input type="text" inputmode="decimal" id="settings-bank" placeholder="0,00" required></div><div class="field"><label for="settings-cash">Gezählter Kassen-Anfangsbestand (€)</label><input type="text" inputmode="decimal" id="settings-cash" placeholder="0,00" required></div><div class="field full"><label for="settings-period-select">Abrechnungszeitraum bearbeiten</label><select id="settings-period-select"></select></div><div class="field full"><label for="settings-period-name">Bezeichnung, z. B. 2026/27</label><input type="text" id="settings-period-name" maxlength="80" required></div><div class="field"><label for="settings-from">Beginn nach Turnierabschluss</label><input type="date" id="settings-from" required></div><div class="field"><label for="settings-to">Ende / Abschlussstichtag</label><input type="date" id="settings-to" required></div><div class="field full" id="settings-people-field"><label for="settings-people">Abrechnungspersonen – ein vollständiger Name je Zeile</label><textarea id="settings-people" rows="3" required></textarea><p class="help">Vorschlag aus den vorhandenen Vorstandskonten. Diese Liste vergibt keine Benutzerrechte.</p></div><div class="field full" id="settings-reason-field" hidden><label for="settings-reason">Grund der Änderung</label><input id="settings-reason" maxlength="500" type="text"></div></div><p class="error" role="alert" id="settings-error"></p></div><div class="dialog-footer"><button type="button" class="button" data-close="settings-dialog">Abbrechen</button><button type="submit" class="button primary" id="settings-save">Einrichtung speichern</button></div></form></dialog>
+<dialog id="reverse-dialog" aria-labelledby="reverse-title"><div class="dialog-header"><div><span class="dialog-kicker">Nachvollziehbare Berichtigung</span><h2 id="reverse-title">Vorgang stornieren</h2><p id="reverse-description"></p></div><button type="button" class="icon-button" data-close="reverse-dialog" aria-label="Schließen">×</button></div><form id="reverse-form" novalidate><div class="dialog-content"><div class="field" id="reverse-date-field"><label for="reverse-date">Stornodatum</label><input type="date" id="reverse-date" required></div><div class="field"><label for="reverse-reason">Begründung</label><input type="text" id="reverse-reason" maxlength="500" required></div><p class="error" role="alert" id="reverse-error"></p><p class="help">Das Original bleibt im Journal erhalten. Eine Bankzahlung wird hierdurch nicht zurückgeholt oder ausgelöst.</p></div><div class="dialog-footer"><button type="button" class="button" data-close="reverse-dialog">Abbrechen</button><button type="submit" class="button primary" id="reverse-save">Storno erfassen</button></div></form></dialog>
+<footer class="bookkeeping-footer"><label class="design-switch"><input type="checkbox" data-design-switch role="switch">Alternatives Design</label></footer>
+<div class="toast" id="status-toast" hidden><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="status-message"></span></div>
+  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="app-status"></div>
+  <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" id="filter-status"></div>
+
+  <script type="module" src="bookkeeping-page.js"></script>
+</body>
+</html>

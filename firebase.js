@@ -1,3 +1,4 @@
+import {createBookkeepingStore} from './bookkeeping-store.js';
 import {prepareBarTablet} from './bar-tablet.js';
 import {createEventOperationsStore} from './event-operations-store.js';
 import {createClubStore} from './club-store.js';
@@ -18,6 +19,7 @@ export const liveCacheKey = `beerpong-live-${firebaseConfig.projectId}`;
 let api, authApi, apps, db, auth, secondary, ref,demoGateOnly=false;
 export const {prepareDebitRun,resumeDebitRun,cancelDebitRun,confirmScheduledDebit,listDebitRunItems,listDebitSettlements,startDebitSettlement,resumeDebitSettlement}=createDebitWorkflowStore(()=>({api,db,auth,requireBoardAccount}));
 export const {ownMember,watchAssemblies,saveAssembly,watchAttendance,reportAttendance,reviewAttendance,setBarAccess,configureBar,reconcileBar,startBoardRosterSync,watchBar,markTeamArrival,issueBar}=createEventOperationsStore(()=>({api,db,auth,requireBoardAccount,liveOnly}));
+export const {loadBookkeeping,watchBookkeeping,commitBookkeeping,putBookkeepingFile,getBookkeepingFile,clearBookkeeping}=createBookkeepingStore(()=>({api,db,auth,requireBoardAccount}));
 export let historyApproved=false;
 let stopState=()=>{},stateCallbacks,stateGeneration=0;
 export const {transferRegistration,rebuildRegistrationClaims,reconcileExistingTeamPeople,listPersons,listPublicPlayers,savePublicPlayer,savePerson,linkMemberPerson,syncMemberParticipationAccount,listParticipations,listOwnParticipations,linkParticipationAccount,watchMyTeam,importHistoricalLineups,correctContributionPayment,listContributionTransactions,listBankReturnRisks,listDebitExports,recordDebitExport,setDebitExportStatus,getMembershipPDF,migrateMembershipPDFs,watchClubSettings,saveClubSettings}=createClubStore(()=>({api,db,auth,requireBoardAccount,liveOnly,linkMemberAccount}));

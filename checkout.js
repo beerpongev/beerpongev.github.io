@@ -1,6 +1,6 @@
 import {escapeHTML as e} from './ui.js';
 export const DRINKS=Object.freeze([
- ['beer','Bier · Felsgold','0,33 l',100],['radler','Radler','0,33 l',100],['korn','Korn-Mischer','0,3 l · Cola / Zero / Fanta',200],['havanna','Havanna-Mischer','0,3 l · Cola / Zero / Fanta',200],['cola','Cola','0,3 l',100],['zero','Cola Zero','0,3 l',100],['fanta','Fanta','0,3 l',100],['sprite','Sprite','0,3 l',100],['water','Selter','0,3 l',100],['berliner','Berliner Luft','Shot',100],['apple','Hubertus · Fruchtiger Apfel','Shot',100],['currant','Hubertus · Johannisbeer','Shot',100],['liquorice','Hubertus · Lakritz','Shot',100],['peach','Hubertus · Saurer Pfirsich','Shot',100],['woodruff','Hubertus · Waldmeister','Shot',100]
+ ['beer','Bier · Felsgold','0,25 l',100],['radler','Radler','0,25 l',100],['korn','Korn-Mischer','0,25 l · Cola / Zero / Fanta',200],['havanna','Havanna-Mischer','0,25 l · Cola / Zero / Fanta',200],['cola','Cola','0,25 l',100],['zero','Cola Zero','0,25 l',100],['fanta','Fanta','0,25 l',100],['sprite','Sprite','0,25 l',100],['water','Selter','0,25 l',100],['berliner','Berliner Luft','Shot',100],['apple','Hubertus · Fruchtiger Apfel','Shot',100],['currant','Hubertus · Johannisbeer','Shot',100],['liquorice','Hubertus · Lakritz','Shot',100],['peach','Hubertus · Saurer Pfirsich','Shot',100],['woodruff','Hubertus · Waldmeister','Shot',100]
 ].map(([id,name,size,cents])=>Object.freeze({id,name,size,cents})));
 const euro=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 export function createCheckout(){
