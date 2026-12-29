@@ -1,5 +1,5 @@
 import * as BK from './bookkeeping-model.js';
-import {parseBookkeepingBank,serialBankRow,bankMovement,bankCandidates,bankCategorySuggestion,bankDefaultParts,unmatchedBankEntries} from './bookkeeping-bank.js';
+import {parseBookkeepingBank,serialBankRow,bankMovement,bankCandidates,bankCategorySuggestion,bankSuggestionSnapshot,bankDefaultParts,unmatchedBankEntries} from './bookkeeping-bank.js';
 const e=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const input=(id,label,type='text',extra='')=>`<label class="bank-field" for="${id}">${label}<input id="${id}" type="${type}" ${extra}></label>`;
 const types={income:'Einnahme',expense:'Ausgabe',incomeRefund:'Rückzahlung einer Einnahme',expenseRefund:'Erstattung einer Ausgabe'};
@@ -102,7 +102,9 @@ export function createBookkeepingBankUI(ctx){
     if(!active())return;
     const r=rowBy(id);if(!r||!hasSuggestion(r)){selection.delete(id);skipped++;continue;}
     const suggestion=bankCategorySuggestion(r);
-    if(!await ctx.commit('bankClassify',{rowId:id,parts:[{type:suggestion.kind,amount:Math.abs(r.amountCents),category:suggestion.category,text:suggestion.text.slice(0,120)}]},state().revision)){stopped=true;failure=ctx.lastSaveFailure?.()||'Speichern konnte nicht bestätigt werden.';break;}
+    const payload={rowId:id,parts:[{type:suggestion.kind,amount:Math.abs(r.amountCents),category:suggestion.category,text:suggestion.text.slice(0,120)}]},reviewed=bankSuggestionSnapshot(state(),payload);
+    if(!reviewed){stopped=true;failure='Der Vorschlag wurde geändert. Bitte erneut prüfen.';break;}
+    if(!await ctx.commit('bankClassify',payload,state().revision,{bankSuggestionSnapshot:reviewed})){stopped=true;failure=ctx.lastSaveFailure?.()||'Speichern konnte nicht bestätigt werden.';break;}
     if(!active())return;selection.delete(id);done++;report('Sammelzuordnung läuft: '+done+' von '+total+' gespeichert …');
    }
   }catch(error){stopped=true;failure=error.message||String(error);if(active())showError(error);}

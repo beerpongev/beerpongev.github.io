@@ -43,7 +43,7 @@ function saveErrorMessage(error){
  if(/unavailable|deadline-exceeded|network-request-failed/i.test(code+' '+message))return 'Die Speicherung konnte wegen einer Verbindungsstörung nicht bestätigt werden. Deine Eingaben bleiben erhalten.';
  return 'Nicht gespeichert: '+message;
 }
-async function commitUI(kind,payload,expectedRevision){
+async function commitUI(kind,payload,expectedRevision,options={}){
  const dialog=activeBookkeepingDialog();
  const fail=message=>{lastSaveFailure=message;showSaveFeedback(dialog,message,'error');notify(message,'error');return false;};
  if(financialBusy)return fail('Speichern läuft bereits. Bitte kurz warten.');
@@ -56,7 +56,7 @@ async function commitUI(kind,payload,expectedRevision){
  financialBusy=true;document.body.classList.add('bookkeeping-busy');showSaveFeedback(dialog,'Wird gespeichert …','info');
  const buttons=[...document.querySelectorAll('dialog button[type=submit]')];buttons.forEach(b=>b.disabled=true);
  try{
-  const next=await backend.commitBookkeeping(kind,payload,{expectedRevision,operationId:submissionId});
+  const next=await backend.commitBookkeeping(kind,payload,{expectedRevision,operationId:submissionId,...(options.bankSuggestionSnapshot?{bankSuggestionSnapshot:options.bankSuggestionSnapshot}:{})});
   if(generation!==accessGeneration||!boardAllowed)return false;
   pendingSubmission=null;acceptState(next);clearSaveFeedback(dialog);return true;
  }catch(error){

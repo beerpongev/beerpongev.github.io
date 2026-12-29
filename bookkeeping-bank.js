@@ -22,6 +22,16 @@ export function bankCategorySuggestion(row){
  if(row.amountCents>0&&/mitglieds?beitra|mitglieds?beiträ|mitgliedschafts?beitra|mitgliedschafts?beiträ/.test(words))return{kind:'income',category:'Mitgliedsbeiträge',text:row.name?'Mitgliedsbeitrag · '+row.name:'Mitgliedsbeiträge'};
  return null;
 }
+/** Exact review of a simple suggestion. A newly matching manual entry must be reconciled first. */
+export function bankSuggestionSnapshot(state,payload){
+ if(!payload||Object.keys(payload).some(k=>!['rowId','parts'].includes(k))||!Array.isArray(payload.parts)||payload.parts.length!==1)return null;
+ const row=state.bankRows?.find(r=>r.id===payload.rowId&&!r.voided&&!r.allocation);if(!row)return null;
+ const suggestion=bankCategorySuggestion(row);if(!suggestion||bankCandidates(state,row).some(c=>c.exact))return null;
+ const part=payload.parts[0];if(!part||Object.keys(part).some(k=>!['type','amount','category','text','files'].includes(k))||part.files&&(!Array.isArray(part.files)||part.files.length))return null;
+ const expected={type:suggestion.kind,amount:Math.abs(row.amountCents),category:suggestion.category,text:suggestion.text.slice(0,120)};
+ if(Object.keys(expected).some(k=>part[k]!==expected[k]))return null;
+ return JSON.stringify({row:serialBankRow(row),part:expected});
+}
 export function bankDefaultParts(row){
  if(row.amountCents<0&&/rueck|rück|return/i.test(row.bookingText)&&row.originalCents>0&&row.originalCents<=Math.abs(row.amountCents))return[
   {type:'incomeRefund',category:'Mitgliedsbeiträge',amount:row.originalCents,text:'Rücklastschrift · '+row.name},

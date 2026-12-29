@@ -1,3 +1,4 @@
+import {bankSuggestionSnapshot} from './bookkeeping-bank.js';
 import {emptyBookkeeping,applyOperation,replayOperations,cleanJSON,CHUNK_SIZE,MAX_FILE_SIZE,MAX_RECEIPT_STORAGE} from './bookkeeping-model.js';
 const MAX_OPS=5000;
 const canonical=value=>JSON.stringify((function sort(v){return Array.isArray(v)?v.map(sort):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;})(value));
@@ -18,13 +19,58 @@ export function createBookkeepingStore(environment){
   const stopFiles=e.api.onSnapshot(e.api.collection(e.db,'bookkeepingFiles'),{includeMetadataChanges:true},guard(snap=>{if(snap.metadata?.hasPendingWrites||snap.metadata?.fromCache)return;onFiles(snap.docs.filter(d=>d.data().status==='ready').map(d=>({id:d.id,...d.data(),createdAt:d.data().createdAt?.toMillis?.()??null})));}),onError);
   return()=>{stopped=true;stopOps();stopFiles();};
  }
- async function commit(kind,payload,{expectedRevision=current.revision,operationId=crypto.randomUUID()}={}){const e=await env(),{api,db}=e,clean=cleanJSON(payload),existingRef=api.doc(db,'bookkeepingOperations',operationId),existing=await read(e,existingRef);active(e);if(existing.exists()){if(existing.data().actor!==e.uid||existing.data().kind!==kind||canonical(existing.data().payload)!==canonical(clean))throw Error('Vorgangskennung bereits vergeben.');return load();}if(current.revision!==expectedRevision)throw Error('Die Buchhaltung wurde inzwischen geändert. Bitte erneut prüfen.');const proposed={id:operationId,seq:expectedRevision+1,kind,payload:clean,actor:e.uid,createdAt:null};applyOperation(current,proposed);
-  const metaRef=api.doc(db,'bookkeepingMeta','main'),opRef=api.doc(db,'bookkeepingOperations',operationId);
-  await api.runTransaction(db,async tx=>{active(e);const[meta,old]=await Promise.all([tx.get(metaRef),tx.get(opRef)]);if(old.exists()){if(old.data().actor!==e.uid||old.data().kind!==kind||canonical(old.data().payload)!==canonical(clean))throw Error('Vorgangskennung ist bereits vergeben.');return;}if((meta.data()?.revision??0)!==expectedRevision)throw Error('Ein anderes Vorstandsmitglied hat inzwischen gespeichert. Bitte die aktualisierte Buchhaltung prüfen.');
-   if(kind==='save'||kind==='draftBatch'||kind==='bankClassify')for(const file of [...new Map((kind==='save'?[clean.entry]:kind==='bankClassify'?clean.parts:clean.entries).flatMap(entry=>entry.files??[]).map(file=>[file.id,file])).values()]){const snap=await tx.get(api.doc(db,'bookkeepingFiles',file.id));if(!snap.exists()||snap.data().status!=='ready'||snap.data().hash!==file.hash||snap.data().size!==file.size||snap.data().mime!==file.mime)throw Error('Ein Beleg ist noch nicht vollständig gespeichert. Bitte erneut versuchen.');}
-   active(e);tx.set(opRef,{seq:proposed.seq,kind,payload:clean,actor:e.uid,createdAt:api.serverTimestamp()});tx.set(metaRef,{revision:proposed.seq,lastOperation:operationId,updatedBy:e.uid,updatedAt:api.serverTimestamp()});
-  });active(e);return load();
+ const conflict=message=>Object.assign(new Error(message),{code:'bookkeeping/revision-conflict'});
+ const operationFromSnapshot=snap=>{const data=snap.data();return{id:snap.id,...data,createdAt:data.createdAt?.toMillis?.()??null};};
+ async function acknowledge(e,operation){
+  active(e);
+  // Publish only after the transaction (or an existing server document) confirms this operation.
+  if(current.revision===operation.seq-1)current=applyOperation(current,operation);
+  if(!current.operations.some(o=>o.id===operation.id))await load();
+  active(e);
+  if(!current.operations.some(o=>o.id===operation.id))throw Error('Die Speicherung ist bestätigt, der vollständige Journalstand konnte aber noch nicht geladen werden. Bitte aktualisieren und keinen zweiten Vorgang anlegen.');
+  return structuredClone(current);
  }
+ async function commit(kind,payload,{expectedRevision=current.revision,operationId=crypto.randomUUID(),bankSuggestionSnapshot:reviewed=null}={}){
+  const e=await env(),{api,db}=e,clean=cleanJSON(payload),opRef=api.doc(db,'bookkeepingOperations',operationId),metaRef=api.doc(db,'bookkeepingMeta','main');
+  if(reviewed!==null&&(kind!=='bankClassify'||typeof reviewed!=='string'||reviewed.length>8000))throw Error('Die geprüfte Sammelzuordnung ist ungültig.');
+  const checkReview=()=>{if(reviewed!==null&&bankSuggestionSnapshot(current,clean)!==reviewed)throw Error('Der ausgewählte Umsatz oder sein Zuordnungsvorschlag wurde geändert. Bitte die Zuordnung erneut prüfen.');};
+  for(let attempt=0;attempt<3;attempt++){
+   active(e);
+   const existing=await read(e,opRef);active(e);
+   if(existing.exists()){
+    const data=existing.data();if(data.actor!==e.uid||data.kind!==kind||canonical(data.payload)!==canonical(clean))throw Error('Vorgangskennung bereits vergeben.');
+    return acknowledge(e,operationFromSnapshot(existing));
+   }
+   if(current.revision!==expectedRevision){
+    if(reviewed===null)throw conflict('Die Buchhaltung wurde inzwischen geändert. Bitte erneut prüfen.');
+    await load();active(e);checkReview();expectedRevision=current.revision;
+   }
+   checkReview();
+   if(current.revision>=MAX_OPS)throw Error('Das Buchungsjournal benötigt eine Archivierung.');
+   const proposed={id:operationId,seq:expectedRevision+1,kind,payload:clean,actor:e.uid,createdAt:null};applyOperation(current,proposed);
+   let confirmed;
+   try{
+    confirmed=await api.runTransaction(db,async tx=>{
+     active(e);const[meta,old]=await Promise.all([tx.get(metaRef),tx.get(opRef)]);
+     if(old.exists()){
+      const data=old.data();if(data.actor!==e.uid||data.kind!==kind||canonical(data.payload)!==canonical(clean))throw Error('Vorgangskennung ist bereits vergeben.');
+      return operationFromSnapshot(old);
+     }
+     if((meta.data()?.revision??0)!==expectedRevision)throw conflict('Ein anderes Vorstandsmitglied hat inzwischen gespeichert. Bitte die aktualisierte Buchhaltung prüfen.');
+     if(kind==='save'||kind==='draftBatch'||kind==='bankClassify')for(const file of [...new Map((kind==='save'?[clean.entry]:kind==='bankClassify'?clean.parts:clean.entries).flatMap(entry=>entry.files??[]).map(file=>[file.id,file])).values()]){
+      const snap=await tx.get(api.doc(db,'bookkeepingFiles',file.id));if(!snap.exists()||snap.data().status!=='ready'||snap.data().hash!==file.hash||snap.data().size!==file.size||snap.data().mime!==file.mime)throw Error('Ein Beleg ist noch nicht vollständig gespeichert. Bitte erneut versuchen.');
+     }
+     active(e);tx.set(opRef,{seq:proposed.seq,kind,payload:clean,actor:e.uid,createdAt:api.serverTimestamp()});tx.set(metaRef,{revision:proposed.seq,lastOperation:operationId,updatedBy:e.uid,updatedAt:api.serverTimestamp()});
+     return proposed;
+    });
+   }catch(error){
+    if(reviewed!==null&&error.code==='bookkeeping/revision-conflict'&&attempt<2){await load();active(e);checkReview();expectedRevision=current.revision;continue;}
+    throw error;
+   }
+   return acknowledge(e,confirmed);
+  }
+ }
+
  async function putFile(file){const e=await env(),{api,db}=e;if(!file||file.size<1||file.size>MAX_FILE_SIZE)throw Error('Belege dürfen höchstens 10 MB groß sein.');const bytes=new Uint8Array(await file.arrayBuffer()),type=receiptType(bytes),hash=await receiptHash(bytes),count=Math.ceil(bytes.length/CHUNK_SIZE),ref=api.doc(db,'bookkeepingFiles',hash),usageRef=api.doc(db,'bookkeepingFileUsage','main');active(e);
   let ready=false;await api.runTransaction(db,async tx=>{const[old,usage]=await Promise.all([tx.get(ref),tx.get(usageRef)]);active(e);if(old.exists()){if(old.data().size!==bytes.length||old.data().mime!==type.mime)throw Error('Gespeicherte Belegkennung stimmt nicht überein.');ready=old.data().status==='ready';return;}const total=(usage.data()?.bytes??0)+bytes.length;if(total>MAX_RECEIPT_STORAGE)throw Error('Die geschützte Belegablage hat ihre Grenze von 250 MB erreicht. Bitte zuerst eine Archivierung abstimmen.');tx.set(ref,{hash,originalName:String(file.name).slice(0,240),size:bytes.length,...type,count,status:'uploading',uploadedBy:e.uid,createdAt:api.serverTimestamp()});tx.set(usageRef,{bytes:total,lastFile:hash,updatedBy:e.uid,updatedAt:api.serverTimestamp()});});
   if(!ready){for(let start=0;start<count;start+=8){active(e);const batch=api.writeBatch(db);for(let n=start;n<Math.min(start+8,count);n++){const data=bytes.slice(n*CHUNK_SIZE,Math.min((n+1)*CHUNK_SIZE,bytes.length));batch.set(api.doc(db,'bookkeepingFiles',hash,'bookkeepingChunks',String(n)),{index:n,data:api.Bytes.fromUint8Array(data)});}await batch.commit();}active(e);await api.runTransaction(db,async tx=>{const old=await tx.get(ref);active(e);if(!old.exists())throw Error('Belegablage fehlt.');if(old.data().status!=='ready')tx.update(ref,{status:'ready',readyAt:api.serverTimestamp()});});}
