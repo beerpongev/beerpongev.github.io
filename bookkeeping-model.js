@@ -21,7 +21,7 @@ function cleanFile(f){exact(f,['id','hash','originalName','generatedName','ext',
 function cleanEntry(raw,s){exact(raw,['id','date','kind','amount','flow','account','personId','intendedPersonId','paymentDate','category','text','receipt','referenceTotal','allocationNote','files','source','target']);const kind=raw.kind;if(!['income','expense','transfer'].includes(kind))throw Error('Buchungsart prüfen.');const t={id:numberId(raw.id),date:date(raw.date),kind,amount:cents(raw.amount),text:text(raw.text),receipt:text(raw.receipt,40),files:[],allocationNote:text(raw.allocationNote||'',500,true),referenceTotal:raw.referenceTotal==null?null:cents(raw.referenceTotal,{zero:true})};
  if(!Array.isArray(raw.files)||raw.files.length>20)throw Error('Höchstens 20 Belege je Vorgang.');t.files=raw.files.map(cleanFile);if(new Set(t.files.map(f=>f.id)).size!==t.files.length)throw Error('Ein Beleg ist mehrfach enthalten.');
  if(kind==='transfer'){t.flow='transfer';t.source=account(raw.source);t.target=account(raw.target);t.paymentDate=t.date;t.category='Umbuchung';if(t.source===t.target||t.files.length)throw Error('Umbuchung: verschiedene Konten ohne Einkaufsbelege wählen.');}
- else{if(!['pending','direct','personal'].includes(raw.flow))throw Error('Zahlungsstatus prüfen.');t.flow=raw.flow;t.category=text(raw.category,80);if(!CATEGORIES[kind].includes(t.category))throw Error('Kategorie prüfen.');if(t.flow!=='pending'){t.paymentDate=date(raw.paymentDate);if(t.paymentDate<s.settings.openingDate)throw Error('Zahlung liegt vor dem Eröffnungsstichtag.');if(t.referenceTotal!==null&&t.amount!==t.referenceTotal&&!t.allocationNote)throw Error('Abweichenden Vereinsanteil bitte erläutern.');}if(t.flow==='direct')t.account=account(raw.account);if(t.flow==='personal'){t.personId=ident(raw.personId);if(!s.persons.some(p=>p.id===t.personId))throw Error('Abrechnungsperson fehlt.');}if(t.flow==='pending'&&raw.intendedPersonId){t.intendedPersonId=ident(raw.intendedPersonId);if(!s.persons.some(p=>p.id===t.intendedPersonId))throw Error('Vorgesehene Person fehlt.');}}
+ else{if(!['pending','direct','personal'].includes(raw.flow))throw Error('Zahlungsstatus prüfen.');t.flow=raw.flow;t.category=text(raw.category,80);if(!CATEGORIES[kind].includes(t.category))throw Error('Kategorie prüfen.');if(t.flow!=='pending'){t.paymentDate=date(raw.paymentDate);if(t.paymentDate<s.settings.openingDate)throw Error('Zahlung liegt vor dem Eröffnungsstichtag.');if(t.referenceTotal!==null&&t.amount!==t.referenceTotal&&!t.allocationNote)throw Error('Abweichenden Vereinsanteil bitte erläutern.');}if(t.flow==='direct')t.account=account(raw.account);if(t.flow==='personal'){t.personId=ident(raw.personId);if(!s.persons.some(p=>p.id===t.personId&&p.active!==false))throw Error('Abrechnungsperson fehlt.');}if(t.flow==='pending'&&raw.intendedPersonId){t.intendedPersonId=ident(raw.intendedPersonId);if(!s.persons.some(p=>p.id===t.intendedPersonId&&p.active!==false))throw Error('Vorgesehene Person fehlt.');}}
  if(t.kind==='transfer'&&t.date<s.settings.openingDate)throw Error('Umbuchung liegt vor dem Eröffnungsstichtag.');return t;
 }
 export const effectiveDate=t=>t.flow==='pending'?t.date:(t.paymentDate||t.date);
@@ -30,12 +30,38 @@ export function balances(s,through='2199-12-31'){const b={bank:s.settings?.bank?
 export function periodTotals(s,from,to,accountId='all'){const r={income:0,expense:0};for(const t of s.transactions){if(effectiveDate(t)<from||effectiveDate(t)>to)continue;const flow=t.kind==='reversal'?t.sourceFlow:t.flow;if(accountId!=='all'&&(accountId==='personal'?flow!=='personal':accountId.startsWith('person:')?t.personId!==accountId.slice(7):flow!=='direct'||t.account!==accountId))continue;const e=entryEffect(t);r.income=addCents(r.income,e.income);r.expense=addCents(r.expense,e.expense);}return r;}
 export function openPersonal(s,id){return s.transactions.filter(t=>!t.voided&&!t.reversedBy&&t.flow==='personal'&&t.personId===id&&!t.settlementId);}
 export function personalSums(items){let expense=0,income=0;for(const t of items)if(t.kind==='expense')expense=addCents(expense,t.amount);else if(t.kind==='income')income=addCents(income,t.amount);return{expense,income,net:addCents(expense,-income)};}
+export function suggestedBookkeepingPersons(users){
+ const generic=new Set(['vorstand','board','admin','administrator','verein','vereinskonto']);
+ return [...new Set(users.filter(u=>u.role==='board'&&!u.disabled).map(u=>String(u.name||'').trim()).filter(name=>name&&!generic.has(name.toLocaleLowerCase('de-DE'))))];
+}
+export function personRemovalStatus(s,id){
+ const person=s.persons.find(p=>p.id===id),items=openPersonal(s,id),sums=personalSums(items);
+ const pending=s.transactions.filter(t=>!t.voided&&t.flow==='pending'&&t.intendedPersonId===id);
+ const reason=!person?'Abrechnungsperson fehlt.':person.active===false?'Diese Person wurde bereits entfernt.':sums.net!==0?'Entfernen ist erst bei einem Saldo von 0,00 € möglich.':pending.length?'Für diese Person bestehen noch Vormerkungen. Bitte zuerst die vorgesehene Person ändern oder die Vormerkungen abschließen.':'';
+ return{allowed:!reason,reason,items,sums,pendingCount:pending.length};
+}
 export function applyOperation(previous,op){if(op.seq!==previous.revision+1)throw Error('Das Buchungsjournal ist nicht vollständig oder wurde gleichzeitig geändert.');ident(op.id);ident(op.actor);if(previous.operations.some(x=>x.id===op.id))throw Error('Vorgangskennung bereits enthalten.');exact(op,['id','seq','kind','payload','actor','createdAt']);const s=clone(previous),p=op.payload;if(op.kind==='setup'){if(s.initialized)throw Error('Die Buchhaltung ist bereits eingerichtet.');exact(p,['settings','persons']);s.settings=cleanSettings(p.settings);if(!Array.isArray(p.persons)||!p.persons.length||p.persons.length>30)throw Error('Mindestens eine Abrechnungsperson anlegen.');s.persons=p.persons.map(cleanPerson);if(new Set(s.persons.map(x=>x.id)).size!==s.persons.length||new Set(s.persons.map(x=>x.name.toLocaleLowerCase('de-DE'))).size!==s.persons.length)throw Error('Personen sind doppelt.');s.initialized=true;}
  else{if(!s.initialized)throw Error('Bitte die Buchhaltung zuerst einrichten.');
  if(CASH_OPERATION_KINDS.includes(op.kind))applyCashOperation(s,op,{date,text,ident,exact,cents,balances,CATEGORIES});
  else if(BANK_OPERATION_KINDS.includes(op.kind))applyBankOperation(s,op,{date,ident,text,exact,cents,numberId,cleanEntry,openPersonal,personalSums,addCents,balances});
  else if(op.kind==='configure'){exact(p,['settings','reason']);text(p.reason,500);const next=cleanSettings(p.settings);if((s.bankRows||[]).some(r=>!r.voided&&r.date<next.openingDate))throw Error('Vor dem Eröffnungsstichtag liegen bereits importierte Bankumsätze.');if(s.transactions.some(t=>!t.voided&&t.flow!=='pending'&&effectiveDate(t)<next.openingDate))throw Error('Vor dem Eröffnungsstichtag liegen bereits Zahlungen.');s.settings=next;}
  else if(op.kind==='person'){const next=cleanPerson(p);if(s.persons.length>=100||s.persons.some(x=>x.id===next.id||x.name.toLocaleLowerCase('de-DE')===next.name.toLocaleLowerCase('de-DE')))throw Error('Abrechnungsperson besteht bereits oder Grenze erreicht.');s.persons.push(next);}
+ else if(op.kind==='personRemove'){
+  exact(p,['id','date']);const id=ident(p.id),d=date(p.date),check=personRemovalStatus(s,id);
+  if(!check.allowed)throw Error(check.reason);
+  if(d<s.settings.openingDate||check.items.some(t=>effectiveDate(t)>d))throw Error('Das Abschlussdatum liegt vor dem Eröffnungsstichtag oder einem offenen Vorgang.');
+  const person=s.persons.find(x=>x.id===id);
+  // Equal open income and expenses are closed together without moving bank or cash funds.
+  if(check.items.length){const settlementId=s.nextId++;for(const t of check.items)t.settlementId=settlementId;
+   s.transactions.push({id:settlementId,date:d,paymentDate:d,kind:'settlement',flow:'settlement',personId:id,net:0,amount:0,entryIds:check.items.map(t=>t.id),category:'Persönlicher Ausgleich',text:'Ausgleich mit '+person.name,receipt:'A-'+String(settlementId).padStart(5,'0'),files:[]});
+  }
+  person.active=false;person.removedOn=d;
+ }
+ else if(op.kind==='personRestore'){
+  exact(p,['id']);const person=s.persons.find(x=>x.id===ident(p.id));
+  if(!person||person.active!==false)throw Error('Diese Person ist nicht entfernt.');
+  delete person.active;delete person.removedOn;
+ }
  else if(op.kind==='save'){exact(p,['entry']);const next=cleanEntry(p.entry,s),index=s.transactions.findIndex(t=>t.id===next.id);if(index>=0){if(s.transactions[index].flow!=='pending'||s.transactions[index].voided)throw Error('Nur offene Vormerkungen dürfen bearbeitet werden.');if(s.transactions[index].textHistory)next.textHistory=clone(s.transactions[index].textHistory);s.transactions[index]=next;}else{if(next.id!==s.nextId)throw Error('Die Vorgangsnummer wurde inzwischen vergeben.');s.transactions.push(next);s.nextId++;}}
  else if(op.kind==='draftBatch'){exact(p,['entries']);if(!Array.isArray(p.entries)||!p.entries.length||p.entries.length>20)throw Error('Maximal 20 Vormerkungen je Schritt.');for(const raw of p.entries){const next=cleanEntry(raw,s);if(next.flow!=='pending'||next.id!==s.nextId)throw Error('Vormerkungen bitte erneut vorbereiten.');s.transactions.push(next);s.nextId++;}}
  else if(op.kind==='pay'){exact(p,['id','flow','personId','account','paymentDate','allocationNote']);const index=s.transactions.findIndex(t=>t.id===p.id&&!t.voided&&t.flow==='pending');if(index<0)throw Error('Vormerkung ist nicht mehr offen.');const{textHistory,...stored}=s.transactions[index];s.transactions[index]=cleanEntry({...stored,...p,id:p.id},s);if(textHistory)s.transactions[index].textHistory=clone(textHistory);if(s.transactions[index].flow==='pending')throw Error('Tatsächlichen Zahlungsweg wählen.');}
@@ -50,7 +76,9 @@ export function applyOperation(previous,op){if(op.seq!==previous.revision+1)thro
  }
  else if(op.kind==='drop'){exact(p,['id','reason']);text(p.reason,500);const t=s.transactions.find(t=>t.id===p.id&&t.flow==='pending'&&!t.voided);if(!t)throw Error('Nur Vormerkungen können verworfen werden.');t.voided=true;}
  else throw Error('Unbekannter Buchungsvorgang.');}
- validateCashCounts(previous,s,op,{entryEffect,effectiveDate,addCents});s.revision=op.seq;s.operations.push({id:op.id,seq:op.seq,kind:op.kind,actor:op.actor,createdAt:op.createdAt??null});balances(s);periodTotals(s,'2000-01-01','2199-12-31');return s;
+ // Reversing an old settlement must make any reopened personal claims visible again.
+ for(const person of s.persons)if(person.active===false&&openPersonal(s,person.id).length){delete person.active;delete person.removedOn;}
+ validateCashCounts(previous,s,op,{entryEffect,effectiveDate,addCents});s.revision=op.seq;s.operations.push({id:op.id,seq:op.seq,kind:op.kind,actor:op.actor,createdAt:op.createdAt??null,...(['personRemove','personRestore'].includes(op.kind)?{personId:p.id}:{})});balances(s);periodTotals(s,'2000-01-01','2199-12-31');return s;
 }
 export function replayOperations(operations){return [...operations].sort((a,b)=>a.seq-b.seq).reduce(applyOperation,emptyBookkeeping());}
 export function cleanJSON(value){return JSON.parse(JSON.stringify(value));}

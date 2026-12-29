@@ -109,7 +109,7 @@ export function applyBankOperation(s,op,h){
  }
  else if(op.kind==='bankSettle'){
   exact(p,['rowId','personId','entryIds']);const r=unassigned(p.rowId),personId=ident(p.personId);
-  if(!s.persons.some(x=>x.id===personId)||!Array.isArray(p.entryIds)||!p.entryIds.length||p.entryIds.length>200||new Set(p.entryIds).size!==p.entryIds.length)throw Error('Abrechnungsauswahl prüfen.');
+  if(!s.persons.some(x=>x.id===personId&&x.active!==false)||!Array.isArray(p.entryIds)||!p.entryIds.length||p.entryIds.length>200||new Set(p.entryIds).size!==p.entryIds.length)throw Error('Abrechnungsauswahl prüfen.');
   const entries=p.entryIds.map(id=>openPersonal(s,personId).find(t=>t.id===numberId(id)));
   if(entries.some(t=>!t))throw Error('Ein persönlicher Vorgang wurde bereits abgerechnet.');
   const sums=personalSums(entries);if(-sums.net!==r.amountCents)throw Error('Der Nettoausgleich muss centgenau der Banküberweisung entsprechen.');
