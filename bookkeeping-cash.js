@@ -37,11 +37,13 @@ export function applyCashOperation(s,op,h){
   exact(p,['countId','kind','category','note']);const c=record(p.countId),note=text(p.note,500),t=s.transactions.find(t=>t.id===c.entryId&&!t.voided);
   if(!t||!c.delta)throw Error('Nur eine übernommene, von null abweichende Kassendifferenz kann eingeordnet werden.');
   if(!['none','income','expense'].includes(p.kind)||p.kind==='income'&&c.delta<0||p.kind==='expense'&&c.delta>0)throw Error('Einnahme oder Ausgabe muss zum Vorzeichen der Kassendifferenz passen.');
+  const explained=p.kind==='none'&&p.category==='Erklärte Bestandskorrektur';
   const recognition=p.kind==='none'?null:{kind:p.kind,category:text(p.category,80)};
   if(recognition&&!CATEGORIES[recognition.kind].includes(recognition.category))throw Error('Kategorie prüfen.');
-  if(!recognition&&p.category!=='')throw Error('Ohne Einordnung bitte keine Kategorie angeben.');
-  c.classificationHistory??=[];c.classificationHistory.push({from:t.cashRecognition,to:recognition,note,seq:op.seq,actor:op.actor});
-  t.cashRecognition=recognition;t.category=recognition?.category||'Kassenabgleich';
+  if(!recognition&&!explained&&p.category!=='')throw Error('Ohne Einordnung bitte keine Kategorie angeben.');
+  const clarification=explained?{note,actor:op.actor,seq:op.seq}:null;
+  c.classificationHistory??=[];c.classificationHistory.push({from:t.cashRecognition,to:recognition,fromClarification:t.cashClarification??null,toClarification:clarification,note,seq:op.seq,actor:op.actor});
+  t.cashRecognition=recognition;t.cashClarification=clarification;t.category=recognition?.category||(explained?'Bestandskorrektur':'Kassenabgleich');
  }
  else if(op.kind==='cashCountVoid'){
   exact(p,['countId','reason']);const c=record(p.countId),reason=text(p.reason,500);

@@ -1,5 +1,5 @@
 import {applyCashOperation,validateCashCounts,cashCountEffect,CASH_OPERATION_KINDS} from './bookkeeping-cash.js';
-import {applyBankOperation,BANK_OPERATION_KINDS} from './bookkeeping-bank.js';
+import {applyBankOperation,BANK_OPERATION_KINDS,bankMovement} from './bookkeeping-bank.js';
 /** Private Vereinsbuchhaltung: centgenaues, reproduzierbares Änderungsjournal. */
 export const MAX_AMOUNT=99999999999,MAX_FILE_SIZE=10*1024*1024,CHUNK_SIZE=256*1024,MAX_RECEIPT_STORAGE=250*1024*1024;
 export const ACCOUNT_NAMES=Object.freeze({bank:'Bankkonto',cash:'Barkasse'});
@@ -48,3 +48,9 @@ export function applyOperation(previous,op){if(op.seq!==previous.revision+1)thro
 export function replayOperations(operations){return [...operations].sort((a,b)=>a.seq-b.seq).reduce(applyOperation,emptyBookkeeping());}
 export function cleanJSON(value){return JSON.parse(JSON.stringify(value));}
 export function filesInState(s){return s.transactions.flatMap(t=>t.files||[]);}
+
+/** Global comparison, independent of the ledger's display filters. No projected money is written. */
+export function bookkeepingReconciliation(s){
+ const actual=balances(s),booked=balances({...s,bankMode:false}),open=(s.bankRows||[]).filter(r=>!r.voided&&!r.allocation),manual=s.transactions.filter(t=>!t.voided&&!t.bankRowId&&bankMovement(t)!==0);
+ return{actual,booked,differenceBank:addCents(actual.bank,-booked.bank),openCount:open.length,openIncome:open.filter(r=>r.amountCents>0).reduce((n,r)=>addCents(n,r.amountCents),0),openExpense:open.filter(r=>r.amountCents<0).reduce((n,r)=>addCents(n,-r.amountCents),0),manualCount:manual.length};
+}

@@ -10,9 +10,11 @@ export function createBookkeepingStore(environment){
  const read=async(e,ref)=>(e.api.getDocFromServer??e.api.getDoc)(ref);
  const opQuery=e=>e.api.query(e.api.collection(e.db,'bookkeepingOperations'),e.api.orderBy('seq'),e.api.limit(MAX_OPS+1));
  const project=snap=>{if(snap.docs.length>MAX_OPS)throw Error('Das Buchungsjournal benötigt eine Archivierung.');return replayOperations(snap.docs.map(d=>({...d.data(),id:d.id,createdAt:d.data().createdAt?.toMillis?.()??null})));};
- async function load(){const e=await env(),snap=await(e.api.getDocsFromServer??e.api.getDocs)(opQuery(e));active(e);current=project(snap);return structuredClone(current);}
+ // Server reads can finish before older queued realtime snapshots. Keep the confirmed journal monotonic.
+ const acceptProjection=snap=>{const next=project(snap);if(next.revision<current.revision)return false;current=next;return true;};
+ async function load(){const e=await env(),snap=await(e.api.getDocsFromServer??e.api.getDocs)(opQuery(e));active(e);acceptProjection(snap);return structuredClone(current);}
  async function watch(onState,onFiles,onError){const e=await env();let stopped=false;const guard=fn=>value=>{try{active(e);if(!stopped)fn(value);}catch(error){if(!stopped)onError(error);}};
-  const stopOps=e.api.onSnapshot(opQuery(e),{includeMetadataChanges:true},guard(snap=>{if(snap.metadata?.hasPendingWrites||snap.metadata?.fromCache)return;current=project(snap);onState(structuredClone(current));}),onError);
+  const stopOps=e.api.onSnapshot(opQuery(e),{includeMetadataChanges:true},guard(snap=>{if(snap.metadata?.hasPendingWrites||snap.metadata?.fromCache)return;if(acceptProjection(snap))onState(structuredClone(current));}),onError);
   const stopFiles=e.api.onSnapshot(e.api.collection(e.db,'bookkeepingFiles'),{includeMetadataChanges:true},guard(snap=>{if(snap.metadata?.hasPendingWrites||snap.metadata?.fromCache)return;onFiles(snap.docs.filter(d=>d.data().status==='ready').map(d=>({id:d.id,...d.data(),createdAt:d.data().createdAt?.toMillis?.()??null})));}),onError);
   return()=>{stopped=true;stopOps();stopFiles();};
  }

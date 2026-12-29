@@ -55,15 +55,15 @@
       <div class="summary-grid">
         <article class="summary-card">
           <div class="summary-top"><span>Bankkonto</span><svg class="icon" aria-hidden="true"><use href="#i-bank"/></svg></div>
-          <p class="balance" id="bank-balance">0,00 €</p><p class="card-note">Alle Buchungen</p>
+          <p class="balance" id="bank-balance">0,00 €</p><p class="card-note" id="bank-balance-basis">Laut erfassten Bankbuchungen</p><div class="booked-balance-detail" id="bank-booked-detail" hidden><span>Laut erfassten Bankbuchungen</span><strong id="bank-booked-balance"></strong><small id="bank-booked-difference"></small></div>
         </article>
         <article class="summary-card">
           <div class="summary-top"><span>Barkasse</span><svg class="icon" aria-hidden="true"><use href="#i-cash"/></svg></div>
-          <p class="balance" id="cash-balance">0,00 €</p><p class="card-note">Alle Buchungen</p>
+          <p class="balance" id="cash-balance">0,00 €</p><p class="card-note" id="cash-balance-basis">Laut Buchungen und Kassenzählungen</p>
         </article>
         <article class="summary-card total">
           <div class="summary-top"><span>Gesamtbestand</span><svg class="icon" aria-hidden="true"><use href="#i-total"/></svg></div>
-          <p class="balance" id="total-balance">0,00 €</p><p class="card-note">Bankkonto + Barkasse</p>
+          <p class="balance" id="total-balance">0,00 €</p><p class="card-note" id="total-balance-basis">Bankkonto + Barkasse</p><div class="booked-balance-detail" id="total-booked-detail" hidden><span>Laut Buchungen und Kassenzählungen</span><strong id="total-booked-balance"></strong></div>
         </article>
         <article class="summary-card">
           <div class="summary-top"><span>Einnahmen / Ausgaben</span></div>
@@ -80,6 +80,7 @@
       </div>
     </section>
 
+    <aside class="bank-reconciliation-notice" id="bank-reconciliation-notice" role="status" hidden><div><strong id="bank-reconciliation-title"></strong><p id="bank-reconciliation-description"></p></div><button type="button" class="button small" id="show-open-bank-rows">Offene Bankumsätze prüfen</button></aside>
     <nav class="finance-tabs" aria-label="Buchhaltungsbereiche">
   <button type="button" class="active" id="tab-ledger" aria-pressed="true">Buchungen <span id="pending-count" class="count-badge"></span></button>
   <button type="button" id="tab-persons" aria-pressed="false">Personenabrechnung <span id="persons-count" class="count-badge"></span></button>
@@ -111,7 +112,7 @@
         <div class="filter-field search-field"><label for="search">Suchen</label><div class="search-input"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Buchungstext, Kategorie oder Beleg …" autocomplete="off"></div></div>
         <div class="filter-field"><label for="account-filter">Konto</label><select id="account-filter"><option value="all">Alle Konten</option><option value="bank">Bankkonto</option><option value="cash">Barkasse</option></select></div>
         <div class="filter-field"><label for="type-filter">Art</label><select id="type-filter"><option value="all">Alle Arten</option><option value="income">Einnahmen</option><option value="expense">Ausgaben</option><option value="transfer">Umbuchungen</option><option value="settlement">Persönliche Ausgleiche</option><option value="reversal">Stornos</option></select></div>
-      <div class="filter-field"><label for="state-filter">Status</label><select id="state-filter"><option value="all">Alle Vorgänge</option><option value="pending">Nur vorgemerkt</option><option value="open">Persönlicher Ausgleich offen</option><option value="settled">Mit Person abgerechnet</option><option value="paid">Direkte Geldbewegungen</option></select></div></div></form>
+      <div class="filter-field"><label for="state-filter">Status</label><select id="state-filter"><option value="all">Alle Vorgänge</option><option value="bank-unmatched">Bankabgleich offen</option><option value="pending">Nur vorgemerkt</option><option value="open">Persönlicher Ausgleich offen</option><option value="settled">Mit Person abgerechnet</option><option value="paid">Direkte Geldbewegungen</option></select></div></div></form>
       <div class="table-wrap" id="table-wrap">
         <table class="transaction-table" aria-label="Buchungen, absteigend nach Datum">
           <colgroup><col class="date"><col class="text"><col class="category"><col class="account"><col class="money"><col class="money"></colgroup>
@@ -143,7 +144,7 @@
           <div class="field full"><label for="booking-text">Buchungstext</label><input id="booking-text" name="text" type="text" maxlength="120" placeholder="Wofür wurde gebucht?" required aria-describedby="booking-text-error"><p class="error" id="booking-text-error"></p></div>
           <div class="field full"><label for="booking-receipt">Belegnummer <span class="optional">optional</span></label><input id="booking-receipt" name="receipt" type="text" maxlength="40" placeholder="z. B. B-2026-012" aria-describedby="booking-receipt-error"><p class="error" id="booking-receipt-error"></p></div>
         </div>
-        <p class="form-notice"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Speicherung nur in dieser geöffneten Vorschau.</p>
+        <p class="form-notice"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span id="booking-persistence-hint">Speicherzugriff wird geprüft.</span></p>
       </div>
       <div class="dialog-footer"><button class="button" type="button" id="cancel-booking">Abbrechen</button><button class="button primary" type="submit" id="save-booking"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span id="save-booking-label">Einnahme erfassen</span></button></div>
     </form>
