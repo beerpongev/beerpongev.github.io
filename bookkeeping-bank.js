@@ -105,7 +105,7 @@ export function applyBankOperation(s,op,h){
   exact(p,['rowId','entryId','allocationNote']);const r=unassigned(p.rowId),index=s.transactions.findIndex(t=>t.id===numberId(p.entryId)&&!t.voided&&t.flow==='pending');
   if(index<0)throw Error('Die Vormerkung ist nicht mehr offen.');const old=s.transactions[index],amount=(old.kind==='income'?1:-1)*old.amount;
   if(amount!==r.amountCents)throw Error('Die Vormerkung entspricht nicht dem Bankbetrag.');
-  const t=cleanEntry({...old,flow:'direct',account:'bank',personId:undefined,intendedPersonId:undefined,paymentDate:r.date,allocationNote:text(p.allocationNote||old.allocationNote||'',500,true)},s);s.transactions[index]=t;assign(r,'pending',[t]);r.allocation.previousEntry=old;
+  const{textHistory,...stored}=old;const t=cleanEntry({...stored,flow:'direct',account:'bank',personId:undefined,intendedPersonId:undefined,paymentDate:r.date,allocationNote:text(p.allocationNote||old.allocationNote||'',500,true)},s);if(textHistory)t.textHistory=structuredClone(textHistory);s.transactions[index]=t;assign(r,'pending',[t]);r.allocation.previousEntry=old;
  }
  else if(op.kind==='bankSettle'){
   exact(p,['rowId','personId','entryIds']);const r=unassigned(p.rowId),personId=ident(p.personId);
@@ -126,7 +126,7 @@ export function applyBankOperation(s,op,h){
   if(!allocation)throw Error('Der Umsatz hat keine Zuordnung.');
   const entries=allocation.entryIds.map(id=>s.transactions.find(t=>t.id===id));
   if(entries.some(t=>!t||t.reversedBy||t.settlementId))throw Error('Zuerst nachfolgende Abrechnungen oder Korrekturen prüfen.');
-  if(allocation.mode==='pending'){const index=s.transactions.findIndex(t=>t.id===entries[0].id);s.transactions[index]=allocation.previousEntry;}
+  if(allocation.mode==='pending'){const index=s.transactions.findIndex(t=>t.id===entries[0].id);s.transactions[index]={...allocation.previousEntry,...(entries[0].textHistory?{text:entries[0].text,textHistory:structuredClone(entries[0].textHistory)}:{})};}
   else for(const t of entries){delete t.bankRowId;if(t.bankGenerated){t.voided=true;if(t.kind==='settlement')for(const entry of s.transactions)if(entry.settlementId===t.id)delete entry.settlementId;}}
   r.previousAllocations??=[];r.previousAllocations.push({mode:allocation.mode,entryIds:allocation.entryIds,reason,operationId:op.id});delete r.allocation;
  }
