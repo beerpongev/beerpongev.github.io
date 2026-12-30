@@ -1,4 +1,4 @@
-import {boardNavigation} from './board-navigation.js';
+import {setBoardWorkspace} from './board-navigation.js';
 import {BAR_HANDOVER_KEY} from './bar-tablet.js';
 import {watchAssemblyWindow} from './event-operations.js';
 import {createEventOperationsUI} from './event-operations-ui.js';
@@ -44,13 +44,23 @@ function syncOwnMembership(){
 }
 function renderMembershipNavigation(){
  $('#membership-tab').hidden=board()||ownMembership;
- $('#members-tab').hidden=!board();
- $('#bar-tab').hidden=!canBar();
- $('#jhv-tab').hidden=!(board()||jhvMember()&&jhvWindowOpen===true);
+ $('#members-tab').hidden=true;
+ $('#bar-tab').hidden=board()||!canBar();
+ $('#jhv-tab').hidden=board()||!(jhvMember()&&jhvWindowOpen===true);
 }
 const routeNames={home:'startseite',tournaments:'turniere',overview:'turnier',groups:'gruppen',bracket:'ko',teams:'teams',rules:'regelwerk',membership:'mitgliedschaft',admin:'spielleitung',board:'vorstand',accounts:'benutzerkonten',registration:'anmeldung',registrations:'anmeldungen-verwalten',members:'mitglieder-verwalten',applications:'antraege',bar:'tresen',jhv:'jhv',profile:'meine-daten',games:'ergebnisse',history:'historie',people:'personen',imprint:'impressum',privacy:'datenschutz'};
 function routeView(){return Object.keys(routeNames).find(k=>routeNames[k]===new URL(location.href).searchParams.get('bereich'))??(new URL(location.href).searchParams.has('turnier')?'overview':'home');}
 let view=routeView();
+let boardTournamentWorkspace=false;
+const boardPrivateViews=['board','members','registrations','applications','accounts','people','admin','jhv','bar'];
+const boardTournamentViews=['overview','groups','bracket','teams','games'];
+function renderBoardWorkspace(){
+ if(boardPrivateViews.includes(view))boardTournamentWorkspace=true;
+ else if(!boardTournamentViews.includes(view))boardTournamentWorkspace=false;
+ const enabled=!tabletStarting&&!guestOnly&&board()&&(demo||!accessPending&&!accessError)&&(boardPrivateViews.includes(view)||boardTournamentWorkspace&&boardTournamentViews.includes(view));
+ const active=view==='people'?'board':boardTournamentViews.includes(view)?'admin':view;
+ setBoardWorkspace($('#board-navigation-root'),active,{enabled,onNavigate:navigateView,tournamentId:selectedTournamentId,controls:['.masthead .account']});
+}
 let groupFilter='all',roundFilter='r16',gameFilter='open',tableFilter='all',search='',matchLimit=12,ownOnly=false,teamMode='teams';
 let accountSearch='',accountFilter='all',accountRoleFilter='all',accountMembershipFilter='all';const selectedAccounts=new Set();
 let tabletStarting=false;
@@ -155,6 +165,7 @@ function navigateView(next,{filter}={}){
   if(next==='history'&&!canHistory()){toast('Bitte zuerst anmelden.');return;}
   if(busy)return;
   if(!Object.hasOwn(routeNames,next))return;
+  if(!boardPrivateViews.includes(next)&&!boardTournamentViews.includes(next))boardTournamentWorkspace=false;
   // Explizite Aufgabenlinks behalten ihren Filter; gewöhnliche Navigation startet ohne Altfilter.
   const nextURL=new URL(location.href);if(filter)nextURL.searchParams.set('filter',filter);else nextURL.searchParams.delete('filter');history.replaceState({},'',nextURL);
   if(['admin','registrations','bar'].includes(next)&&isReadOnly()){
@@ -182,7 +193,7 @@ async function openTournamentRegistrations(id){
  if(board()&&selectedTournamentId===id&&!isReadOnly())navigateView('registrations');
 }
 function renderTournamentNavigation(){
-  const show=['overview','groups','bracket','teams','admin','board','registrations','games'].includes(view),meta=currentTournament();
+  const show=['overview','groups','bracket','teams','admin','registrations','games'].includes(view),meta=currentTournament();
   $('#tournament-context').hidden=!show;$('#tournament-navigation').hidden=!show||['board','registrations'].includes(view);
   $('#tournament-context').classList.toggle('compact-tournament-context',view==='registrations');
   $('#archive-games-tab').hidden=!meta?.externalUrl;$('#tournament-navigation').classList.toggle('has-archive-results',!!meta?.externalUrl);
@@ -240,8 +251,7 @@ function renderDemoGate(){
 }
 function updateDemoToolbarHeight(){const banner=$('#mode-banner');document.body.style.setProperty('--demo-toolbar-height',onlineDemoRequested&&demoAuthorized?`${Math.ceil(banner.getBoundingClientRect().height)}px`:'0px');}
 function render(force=false){
-  const boardNav=$('#board-navigation-root'),showBoardNav=!tabletStarting&&!guestOnly&&board()&&(demo||!accessPending&&!accessError)&&['board','members','registrations','applications','accounts','people','jhv','bar'].includes(view);
-  boardNav.hidden=!showBoardNav;boardNav.innerHTML=showBoardNav?boardNavigation(['members','applications'].includes(view)?'members':view==='accounts'?'accounts':'board'):'';
+  renderBoardWorkspace();
   $('#login-button').hidden=guestOnly;
   if(tabletStarting){$('.tabs').hidden=true;$('#tournament-context').hidden=true;$('#tournament-navigation').hidden=true;$('#player-callout').hidden=true;$('#mode-banner').hidden=true;$('#login-button').disabled=true;$('#main').innerHTML='<section class="panel"><h2>Tresen-Tablet wird vorbereitet.</h2><p>Das Leitungskonto wird auf diesem Gerät abgemeldet.</p></section>';return;}
   $('#login-button').disabled=false;
@@ -262,10 +272,10 @@ function render(force=false){
   renderTournamentNavigation();
   document.body.classList.toggle('archive-view',isReadOnly());
   $('#connection').textContent=demo?(onlineDemoRequested?'Online-Demo':'Lokale Demo'):cloudReady&&!needsLiveState()?'Vereinsseite':synced&&navigator.onLine?'Live verbunden':'Verbindung unterbrochen';$('#connection').classList.toggle('online',!demo&&synced&&navigator.onLine);
-  $('#login-button').textContent=user&&!user.isAnonymous?'Konto':'Anmelden';$('#admin-tab').hidden=!admin();$('#board-tab').hidden=!board();
+  $('#login-button').textContent=user&&!user.isAnonymous?'Konto':'Anmelden';$('#admin-tab').hidden=board()||!admin();$('#board-tab').hidden=!board();
   if(view==='jhv'&&!board()&&jhvMember()&&jhvWindowOpen!==true){eventOperations.clear();eventMountKey='';$('#main').innerHTML='<section class="panel"><h2>'+(jhvWindowOpen===null?'JHV-Freigabe wird geprüft.':'JHV derzeit nicht freigeschaltet.')+'</h2><p>Die Anwesenheitsmeldung ist nur im vom Vorstand freigegebenen Zeitraum verfügbar.</p><button class="button light" data-view="home">Zur Startseite</button></section>';return;}
   if(view==='bar'&&!canBar()||view==='jhv'&&!(board()||ownMembership||demo&&role==='player')||view==='admin'&&!admin()||['board','registrations','members','applications','accounts','people'].includes(view)&&!board()){
-    if(demo)view='overview';
+    if(demo){view='overview';renderBoardWorkspace();}
     else{registryManagement.clear();memberWorkflows.clear();const needsLogin=!user||user.isAnonymous;$('#main').innerHTML='<section class="panel"><h2>'+(needsLogin?'Bitte zuerst anmelden.':'Dieser Bereich ist für dein Konto nicht freigegeben.')+'</h2><p>'+(view==='admin'?'Hierfür benötigst du ein Leitungskonto.':view==='bar'?'Der Vorstand kann deinem Konto den Tresenzugriff erteilen.':view==='jhv'?'Die Selbstmeldung ist für verknüpfte aktive Mitglieder verfügbar.':'Dieser Bereich ist ausschließlich für den Vorstand zugänglich.')+'</p>'+(needsLogin?btn('Anmelden','login'):'')+'<button class="button light" data-view="home">Zur Startseite</button></section>';return;}
   }
   if(!board()||!['registrations','members'].includes(view))registryManagement.clear();
@@ -594,9 +604,9 @@ function renderAccounts(){
  const focus=document.activeElement?.id==='account-search',position=focus?[$('#account-search').selectionStart,$('#account-search').selectionEnd]:null;
  for(const id of selectedAccounts)if(!users.some(u=>u.uid===id&&!u.disabled&&!u.lastAppLoginAt))selectedAccounts.delete(id);
  const stats=accountUsageStats(users),cards=rows=>'<div class="contribution-summary">'+rows.map(([n,label])=>'<div><b>'+n+'</b><span>'+label+'</span></div>').join('')+'</div>';
- const usage='<section class="panel"><h2>Benutzerkonten</h2>'+cards([[stats.total,'Konten insgesamt'],[stats.logged,'Anmeldung erfasst'],[stats.unknown,'Noch nicht erfasst'],[stats.withoutTeam,'Mitspieler ohne Team']])+'<details><summary>Nutzung angemeldeter Konten</summary>'+cards([[stats.today,'Heute'],[stats.week,'Diese Woche'],[stats.month,'Dieser Monat'],[stats.year,'Dieses Jahr'],[stats.used,'Insgesamt erfasst']])+'<p class="legend">Ein Konto zählt im Zeitraum einmal. Seit diesem Update wird die Nutzung täglich beim Öffnen erfasst. Vorhandene Anmeldungen dienen als Nachweis. Keine anonymen Besucher und keine Seitenaufrufzahlen. Frühere Besuche lassen sich nicht rückwirkend ermitteln.</p></details></section>';
+ const usage='<div class="section-head"><div><h2>Benutzerkonten</h2></div></div><section class="panel">'+cards([[stats.total,'Konten insgesamt'],[stats.logged,'Anmeldung erfasst'],[stats.unknown,'Noch nicht erfasst'],[stats.withoutTeam,'Mitspieler ohne Team']])+'<details><summary>Nutzung angemeldeter Konten</summary>'+cards([[stats.today,'Heute'],[stats.week,'Diese Woche'],[stats.month,'Dieser Monat'],[stats.year,'Dieses Jahr'],[stats.used,'Insgesamt erfasst']])+'<p class="legend">Ein Konto zählt im Zeitraum einmal. Seit diesem Update wird die Nutzung täglich beim Öffnen erfasst. Vorhandene Anmeldungen dienen als Nachweis. Keine anonymen Besucher und keine Seitenaufrufzahlen. Frühere Besuche lassen sich nicht rückwirkend ermitteln.</p></details></section>';
  const tools='<section class="panel"><div class="account-filters"><label>Benutzer suchen<input id="account-search" type="search" value="'+e(accountSearch)+'" placeholder="Name oder E-Mail"></label><label>Kontostatus<select id="account-filter">'+[['all','Alle Konten'],['unknown','Anmeldung noch nicht erfasst'],['logged','Anmeldung erfasst'],['no-team','Mitspieler ohne Team'],['disabled','Gesperrte Konten']].map(([v,l])=>'<option value="'+v+'" '+(v===accountFilter?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+accountRoleFilterHTML(accountRoleFilter)+accountMembershipFilterHTML(accountMembershipFilter)+'</div><details><summary>Optional: Passwortlinks gesammelt senden</summary><p>Nur Konten ohne erfasste Anmeldung auswählen, höchstens 20 pro Durchlauf. Es handelt sich um Passwortlinks, keine normalen Erinnerungsmails. Bestehende Passwörter ändern sich erst beim Einlösen.</p><div class="admin-actions">'+btn('Unbekannte aus dieser Auswahl markieren (max. 20)','account-select-unknown')+btn('Auswahl aufheben','account-select-clear')+btn('Passwortlinks an Auswahl senden ('+selectedAccounts.size+')','account-bulk-invite','',demo||!selectedAccounts.size?'disabled':'')+'</div></details><p class="legend">'+filteredAccounts().length+' Treffer</p></section>';
- $('#main').innerHTML='<button class="button light" data-view="board">Vorstand</button>'+usage+'<div id="member-invitations-slot"></div>'+tools+accountManagementView();memberInvitations.mount($('#member-invitations-slot'));$('#main').querySelectorAll('details').forEach(d=>{if(opened.includes(d.querySelector('summary')?.textContent))d.open=true;});if(focus){$('#account-search').focus({preventScroll:true});$('#account-search').setSelectionRange(...position);}
+ $('#main').innerHTML=usage+'<div id="member-invitations-slot"></div>'+tools+accountManagementView();memberInvitations.mount($('#member-invitations-slot'));$('#main').querySelectorAll('details').forEach(d=>{if(opened.includes(d.querySelector('summary')?.textContent))d.open=true;});if(focus){$('#account-search').focus({preventScroll:true});$('#account-search').setSelectionRange(...position);}
 }
 
 function boardView(){return '<div class="section-head"><div><p class="eyebrow">NUR FÜR DEN VORSTAND</p><h2>Vorstand.</h2></div></div><div id="club-feature-root"></div><section class="panel"><h3>Veranstaltung vor Ort</h3><div class="admin-actions"><button class="button light" data-view="jhv">JHV-Anwesenheit</button><button class="button light" data-view="bar">Tresen & Ausgabe</button><button class="button light" data-action="start-tablet">Tresen-Tablet starten</button></div><p class="legend">Für das gemeinsame Tablet: Leitungskonto abmelden und einen gesonderten Tresen-Benutzer starten.</p></section><div id="board-event-meta">'+boardTournamentPanel()+'</div><section class="panel"><h3>Mitglieder</h3><p>Mitgliederverzeichnis, Beiträge, Aufnahmeanträge und beantragte Datenänderungen.</p><div class="admin-actions"><button class="button light" data-view="members">Mitglieder verwalten</button><a class="button light" href="?bereich=mitglieder-verwalten&filter=action">Mitgliedsbeiträge</a><button class="button light" data-view="applications">Mitgliedsanträge & Änderungen</button></div></section><section class="panel"><h3>Benutzerkonten & Teamzuordnung</h3><div id="board-account-summary">'+accountSummary()+'</div><button class="button light" data-view="accounts">Benutzerkonten verwalten</button></section><section class="panel"><h3>Turnierplanung & Inventar</h3><p>Einkaufslisten, jährliche Aufgaben, Inventuren, Sitzungsprotokolle und Aushänge.</p><div class="admin-actions"><a class="button light" href="vorstandsplanung.html">Turnierplanung öffnen</a><a class="button light" href="vorstandsplanung.html?ansicht=inventar">Inventar öffnen</a></div></section><section class="panel"><h3>Buchhaltung</h3><p>Einnahmen, Ausgaben, Bank und Barkasse. Persönliche Auslagen und Belege gemeinsam verwalten.</p><a class="button light" href="buchhaltung.html">Buchhaltung öffnen</a></section><div id="board-settings-slot"></div><section class="panel demo-entry"><h3>Turnier ausprobieren</h3><p>'+(demo?'Du arbeitest mit lokalen Beispieldaten.':'Teste den Turnierablauf in einem separaten Tab mit Beispieldaten.')+'</p>'+(!demo?btn('Online-Demo öffnen','open-demo'):'')+'</section>';}

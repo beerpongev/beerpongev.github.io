@@ -1,7 +1,7 @@
 import * as cloud from './firebase.js';
 import * as M from './board-planning-model.js';
 import {createMemoryBoardPlanning} from './board-planning-store.js';
-import {boardNavigation} from './board-navigation.js';
+import {setBoardWorkspace} from './board-navigation.js';
 import {bindDesignSwitch,currentDesign} from './themes.js';
 import {installUpdates} from './updates.js';
 const $=id=>document.getElementById(id),uid=()=>crypto.randomUUID(),clone=structuredClone;
@@ -13,7 +13,7 @@ const current=()=>state.plans.find(p=>p.id===selected),labelStatus={open:'Offen'
 function msg(text,error=false){$('planning-error').textContent=error?text:'';if(!error)$('planning-status').textContent=text;}
 function clear(message='Dieser Bereich ist ausschließlich für den Vorstand freigegeben.'){
  generation++;stop();stop=()=>{};backend.clearBoardPlanning?.();allowed=false;state=M.emptyPlanning();revision=0;knownRevision=-1;pendingSave=null;importData=null;modal=null;selected='';$('planning-main').hidden=true;$('planning-gate').hidden=false;$('planning-access-message').textContent=message;
- $('planning-content').replaceChildren();$('planning-navigation').replaceChildren();$('planning-plan').replaceChildren();$('planning-fields').replaceChildren();$('planning-form').reset();$('planning-search').value='';$('planning-import-file').value='';if($('planning-dialog').open)$('planning-dialog').close();
+ $('planning-content').replaceChildren();setBoardWorkspace($('planning-navigation'),'planning',{enabled:false});$('planning-plan').replaceChildren();$('planning-fields').replaceChildren();$('planning-form').reset();$('planning-search').value='';$('planning-import-file').value='';if($('planning-dialog').open)$('planning-dialog').close();
 }
 function accept(next){if(!allowed||next.revision<knownRevision)return;knownRevision=next.revision;revision=next.revision;state=next.state;if(!state.plans.some(p=>p.id===selected))selected=[...state.plans].sort((a,b)=>Number(a.closed)-Number(b.closed)||(b.date||'').localeCompare(a.date||''))[0]?.id||'';$('remote-change').hidden=!modal||modal.revision===revision;render();}
 async function save(next,expected){
@@ -104,7 +104,7 @@ function dl(values){return'<div class="details-grid">'+values.map(([k,v])=>'<dl>
 function match(item){const query=$('planning-search').value.trim().toLocaleLowerCase('de-DE');return!query||JSON.stringify(item).toLocaleLowerCase('de-DE').includes(query);}
 function filtered(done){return $('planning-filter').value==='all'||($('planning-filter').value==='done'?done:!done);}
 function render(){
- if(!allowed)return;const p=current();$('planning-filter').parentElement.hidden=['protokolle','aushaenge'].includes(tab);$('planning-main').hidden=false;$('planning-gate').hidden=true;$('planning-navigation').innerHTML=boardNavigation(tab==='inventar'?'inventory':'planning');$('planning-title').textContent=tab==='inventar'?'Inventar':'Turnierplanung';$('planning-mode').textContent=demo?'Lokale Demo':'Vorstand';$('planning-plan').replaceChildren(...state.plans.map(x=>new Option(x.title+(x.closed?' · abgeschlossen':''),x.id)));$('planning-plan').value=selected;$('plan-edit').disabled=!p;
+ if(!allowed)return;const p=current();$('planning-filter').parentElement.hidden=['protokolle','aushaenge'].includes(tab);$('planning-main').hidden=false;$('planning-gate').hidden=true;setBoardWorkspace($('planning-navigation'),tab==='inventar'?'inventory':'planning',{controls:['#planning-logout']});$('planning-title').textContent=tab==='inventar'?'Inventar':'Turnierplanung';$('planning-mode').textContent=demo?'Lokale Demo':'Vorstand';$('planning-plan').replaceChildren(...state.plans.map(x=>new Option(x.title+(x.closed?' · abgeschlossen':''),x.id)));$('planning-plan').value=selected;$('plan-edit').disabled=!p;
  $('planning-hint').textContent=demo?'Lokale Demo: Beispieldaten und Eingaben bleiben nur bis zum Neuladen im Arbeitsspeicher.':'Planung, Einkaufspreise und Protokolle sind ausschließlich für den Vorstand gespeichert. Einkäufe erzeugen keine Buchungen. Inventuren zählen nur einlagerbare Bestände.';
  document.querySelectorAll('[data-planning-tab]').forEach(x=>{x.classList.toggle('active',x.dataset.planningTab===tab);x.setAttribute('aria-current',x.dataset.planningTab===tab?'page':'false');});
  let html=p?'<p class="planning-period-note">'+esc(p.title)+(p.date?' · Turnierdatum '+esc(p.date):' · Turnierdatum noch offen')+(p.closed?' · abgeschlossen':'')+(p.note?'\n'+esc(p.note):'')+'</p>':'';
