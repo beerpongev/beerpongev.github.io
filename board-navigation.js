@@ -20,7 +20,7 @@ export function boardSectionURL(section,tournamentId=''){
  return section.view&&tournamentId?href+'&turnier='+encodeURIComponent(tournamentId):href;
 }
 export function boardNavigation(active,tournamentId=''){
- return '<nav class="board-navigation" aria-label="Vorstandsbereiche">'+[...new Set(BOARD_SECTIONS.map(s=>s.group))].map(group=>'<div class="board-nav-group"><p>'+escape(group)+'</p>'+BOARD_SECTIONS.filter(s=>s.group===group).map(s=>'<a data-board-section="'+s.key+'" '+(s.view?'data-board-view="'+s.view+'" ':'')+'href="'+escape(boardSectionURL(s,tournamentId))+'"'+(active===s.key?' aria-current="page"':'')+'>'+escape(s.label)+'</a>').join('')+'</div>').join('')+'</nav>';
+ return '<nav class="board-navigation" aria-label="Vorstandsbereiche">'+[...new Set(BOARD_SECTIONS.map(s=>s.group))].map((group,index)=>'<div class="board-nav-group" role="group" aria-labelledby="board-group-'+index+'"><h2 id="board-group-'+index+'">'+escape(group)+'</h2>'+BOARD_SECTIONS.filter(s=>s.group===group).map(s=>'<a data-board-section="'+s.key+'" '+(s.view?'data-board-view="'+s.view+'" ':'')+'href="'+escape(boardSectionURL(s,tournamentId))+'"'+(active===s.key?' aria-current="page"':'')+'>'+escape(s.label)+'</a>').join('')+'</div>').join('')+'</nav>';
 }
 
 const mounted=new WeakMap();
