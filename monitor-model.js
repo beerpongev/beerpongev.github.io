@@ -16,10 +16,10 @@ export function monitorSnapshot(state){
  const assigned=tables.flatMap(t=>[...(['open','preparing'].includes(t.current?.status)?[{...t.current,position:0}]:[]),...t.upcoming.map((g,i)=>({...g,position:i+1}))]).sort((a,b)=>a.position-b.position||a.table-b.table);
  return{phase:state.phase,phaseLabel:E.LABELS[state.phase]??'Turnier',title:state.title,tables,groups,assigned,unassigned:games.filter(m=>!state.results[m.id]&&!m.table&&!m.held).map(game),held:games.filter(m=>!state.results[m.id]&&m.held).length,finished:games.filter(m=>state.results[m.id]).length,total:games.length};
 }
-/** Schmale Tischkarten in einer Zeile; zusätzliche Tische blättern auf derselben Fläche. */
-export function monitorLayout(tableCount,width,height){
- const columns=Math.min(Math.max(1,tableCount),8,Math.max(1,Math.floor((width-32)/190)));
- return{columns,rows:1,capacity:columns,pages:Math.max(1,Math.ceil(tableCount/columns))};
+/** Standard: eine Zeile. Optionales 720×576-Profil: bis zu drei Tische in zwei Reihen. */
+export function monitorLayout(tableCount,width,height,profile='standard'){
+ const compact=profile==='720x576',columns=Math.min(Math.max(1,tableCount),compact?3:8,Math.max(1,Math.floor((width-32)/190))),rows=compact&&tableCount>columns&&height>=200?2:1,capacity=columns*rows;
+ return{columns,rows,capacity,pages:Math.max(1,Math.ceil(tableCount/capacity))};
 }
 /** Zugeordnete Spiele bleiben vorrangig sichtbar; freie Plätze zeigen weitere unzugeordnete Paarungen. */
 export function monitorGamesPage(view,page,capacity){

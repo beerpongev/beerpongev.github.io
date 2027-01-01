@@ -10,6 +10,28 @@ const $=id=>document.getElementById(id),params=new URL(location.href).searchPara
 const demo=!cloud.configured||params.get('demo')==='1',onlineDemo=params.get('basis')==='online';
 const base=onlineDemo?'beerpong-board-demo-'+cloud.liveCacheKey:'beerpong-demo-v2',demoKey=id==='main'?base:base+'-'+id;
 let state=null,meta=null,connected=false,failed=false,hasSnapshot=false,receivedAt=0,page=0,gamesPage=0,groupsPage=0,detailMode='games',paused=false,layout=null,view=null,lastTableSignature='',lastDetailSignature='',lastRotation=Date.now(),idleTimer,wakeLock=null,closed=false;
+// Nur eine lokale Anzeigepräferenz, unabhängig von Vereins- und Turnierdaten.
+const displayKey='beerpong-monitor-layout-v1',insetKey='beerpong-monitor-inset-v1',validDisplay=value=>value==='720x576'?'720x576':'standard';
+const validInset=value=>value!==null&&String(value).trim()!==''&&Number.isInteger(Number(value))&&Number(value)>=0&&Number(value)<=10?Number(value):5;
+let displayMode='standard',displayInset=5;
+try{displayMode=validDisplay(params.has('layout')?params.get('layout'):localStorage.getItem(displayKey));displayInset=validInset(params.has('rand')?params.get('rand'):localStorage.getItem(insetKey));}catch{displayMode=validDisplay(params.get('layout'));displayInset=validInset(params.get('rand'));}
+function displayPreferences(persist=false){
+ const html=document.documentElement,compact=displayMode==='720x576';html.dataset.monitorLayout=displayMode;html.style.setProperty('--monitor-inset-x',compact?displayInset+'vw':'0px');html.style.setProperty('--monitor-inset-y',compact?displayInset+'dvh':'0px');
+ $('monitor-layout').value=displayMode;$('monitor-inset').value=String(displayInset);$('monitor-inset-value').value=displayInset+' %';$('monitor-edge-control').hidden=!compact;
+ if(!persist)return;
+ try{localStorage.setItem(displayKey,displayMode);localStorage.setItem(insetKey,String(displayInset));}catch{/* Die Auswahl bleibt für diesen Tab verfügbar. */}
+ try{const url=new URL(location.href);if(compact){url.searchParams.set('layout',displayMode);url.searchParams.set('rand',String(displayInset));}else{url.searchParams.delete('layout');url.searchParams.delete('rand');}history.replaceState(null,'',url);}catch{/* Darstellung funktioniert auch ohne URL-Anpassung. */}
+}
+displayPreferences();
+function closeOptions(returnFocus=false){const tools=$('monitor-menu').parentElement;tools.classList.remove('is-open');$('monitor-menu').setAttribute('aria-expanded','false');if(returnFocus&&getComputedStyle($('monitor-menu')).display!=='none')$('monitor-menu').focus();}
+$('monitor-menu').onclick=()=>{const tools=$('monitor-menu').parentElement,open=tools.classList.toggle('is-open');$('monitor-menu').setAttribute('aria-expanded',String(open));if(open)$('monitor-layout').focus();};
+$('monitor-layout').onchange=event=>{
+ displayMode=validDisplay(event.target.value);displayPreferences(true);
+ page=gamesPage=groupsPage=0;lastTableSignature='';lastDetailSignature='';lastRotation=Date.now();closeOptions(true);render();showControls();
+};
+$('monitor-inset').oninput=event=>{displayInset=validInset(event.target.value);displayPreferences(true);page=0;lastTableSignature='';lastDetailSignature='';lastRotation=Date.now();render();showControls();};
+document.addEventListener('pointerdown',event=>{if(!$('monitor-menu').parentElement.contains(event.target))closeOptions();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('monitor-menu').getAttribute('aria-expanded')==='true'){event.preventDefault();closeOptions(true);}});
 const clock=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function logo(){$('monitor-logo').src=currentDesign().logo;}
 logo();window.addEventListener('beerpong-design-change',logo);
@@ -47,19 +69,19 @@ function render(){
  if(closed)return;connection();view=monitorSnapshot(state);document.documentElement.dataset.ready='true';
  if(!view){$('monitor-tables').innerHTML='<div class="monitor-empty">'+(failed?'Spielplan derzeit nicht erreichbar.':hasSnapshot?'Für dieses Turnier ist noch kein Spielplan verfügbar.':'Der Spielplan wird geladen …')+'</div>';$('monitor-details').hidden=true;$('monitor-summary').textContent='';$('monitor-pages').textContent='';$('monitor-progress').textContent='';$('monitor-phase').textContent=hasSnapshot?'Noch kein Spielplan':'Verbindung wird hergestellt';$('monitor-pause').hidden=true;$('monitor-next').hidden=true;return;}
  $('monitor-details').hidden=false;
- layout=monitorLayout(view.tables.length,innerWidth,innerHeight-$('monitor-warning').offsetHeight);page%=layout.pages;
+ const usableWidth=innerWidth*(displayMode==='720x576'?1-displayInset/50:1);layout=monitorLayout(view.tables.length,usableWidth,displayMode==='720x576'?$('monitor-tables').clientHeight:innerHeight-$('monitor-warning').offsetHeight,displayMode);page%=layout.pages;
  const hasGames=view.assigned.length+view.unassigned.length>0,hasGroups=view.groups.length>0;
  if(detailMode==='games'&&!hasGames&&hasGroups)detailMode='groups';else if(detailMode==='groups'&&!hasGroups)detailMode='games';
  $('monitor-show-games').setAttribute('aria-pressed',String(detailMode==='games'));$('monitor-show-groups').setAttribute('aria-pressed',String(detailMode==='groups'));$('monitor-show-groups').disabled=!hasGroups;
  const body=$('monitor-detail-content'),space=body.clientHeight;
- document.body.classList.toggle('detail-tight',space<240);
- const gameColumns=Math.max(1,Math.min(4,Math.floor((innerWidth-44)/340))),gameRows=Math.max(1,Math.min(3,Math.floor(space/105))),gamePage=monitorGamesPage(view,gamesPage,gameColumns*gameRows);
- const groupColumns=Math.max(1,Math.min(4,Math.floor((innerWidth-44)/360))),groupPages=Math.max(1,Math.ceil(view.groups.length/groupColumns)),groupFirst=groupsPage%groupPages*groupColumns,groups=view.groups.slice(groupFirst,groupFirst+groupColumns);
+ document.body.classList.toggle('detail-tight',space<240);document.body.classList.toggle('detail-short',space<142);document.body.classList.toggle('table-tight',displayMode==='720x576'&&$('monitor-tables').clientHeight/layout.rows<124);
+ const compact=displayMode==='720x576',gameColumns=Math.max(1,Math.min(compact?2:4,Math.floor((usableWidth-44)/(compact?300:340)))),gameRows=compact?1:Math.max(1,Math.min(3,Math.floor(space/105))),gamePage=monitorGamesPage(view,gamesPage,gameColumns*gameRows);
+ const groupColumns=compact?Math.max(1,Math.min(2,Math.floor((usableWidth-44)/280))):Math.max(1,Math.min(4,Math.floor((usableWidth-44)/360))),groupPages=Math.max(1,Math.ceil(view.groups.length/groupColumns)),groupFirst=groupsPage%groupPages*groupColumns,groups=view.groups.slice(groupFirst,groupFirst+groupColumns);
  const rotating=layout.pages>1||hasGames&&hasGroups||detailMode==='games'&&gamePage.pages>1||detailMode==='groups'&&groupPages>1;
  $('monitor-pause').hidden=!rotating;$('monitor-next').hidden=!rotating;$('monitor-pause').textContent=paused?'Anzeige fortsetzen':'Anzeige pausieren';$('monitor-pause').setAttribute('aria-pressed',String(paused));
  $('monitor-title').textContent=meta?.title||view.title||'Beerpong-Turnier';$('monitor-phase').textContent=view.phaseLabel;$('monitor-progress').textContent=view.total?view.finished+' / '+view.total+' Spiele beendet':'';
- const first=page*layout.capacity,tables=view.tables.slice(first,first+layout.capacity),tableSignature=JSON.stringify([tables,layout.columns]);
- if(tableSignature!==lastTableSignature){lastTableSignature=tableSignature;$('monitor-tables').style.setProperty('--columns',layout.columns);$('monitor-tables').innerHTML=tables.map(tableCard).join('');}
+ const first=page*layout.capacity,tables=view.tables.slice(first,first+layout.capacity),tableSignature=JSON.stringify([tables,layout.columns,layout.rows]);
+ if(tableSignature!==lastTableSignature){lastTableSignature=tableSignature;$('monitor-tables').style.setProperty('--columns',layout.columns);$('monitor-tables').style.setProperty('--rows',layout.rows);$('monitor-tables').innerHTML=tables.map(tableCard).join('');}
  const detailSignature=JSON.stringify([detailMode,detailMode==='groups'?groups:gamePage.games,detailMode==='groups'?groupColumns:gameColumns,gameRows]);
  if(detailSignature!==lastDetailSignature){lastDetailSignature=detailSignature;body.dataset.mode=detailMode;body.style.setProperty('--detail-columns',detailMode==='groups'?Math.max(1,Math.min(groupColumns,groups.length)):gameColumns);body.style.setProperty('--detail-rows',detailMode==='groups'?1:gameRows);body.innerHTML=detailMode==='groups'?groups.map(groupCard).join(''):gamePage.games.map(upcomingCard).join('')||'<div class="monitor-empty">'+(state.phase==='complete'?'Keine weiteren Spiele · Turnier beendet':state.phase==='setup'?'Paarungen entstehen beim Turnierstart':'Derzeit keine weiteren Spiele vorgemerkt')+'</div>';}
  const seconds=Math.max(1,12-Math.floor((Date.now()-lastRotation)/1000)),detailPage=detailMode==='groups'?'Gruppen '+groups.map(g=>g.name).join(' · ')+' · '+(groupsPage%groupPages+1)+' / '+groupPages:view.assigned.length+' zugeordnet · '+view.unassigned.length+' noch ohne Tisch';
@@ -74,7 +96,7 @@ function rotate(){
  lastRotation=Date.now();render();
 }
 
-function showControls(){clearTimeout(idleTimer);document.body.classList.remove('controls-idle');if(document.fullscreenElement)idleTimer=setTimeout(()=>{if(!document.querySelector('.monitor-controls').contains(document.activeElement))document.body.classList.add('controls-idle');},6000);}
+function showControls(){clearTimeout(idleTimer);document.body.classList.remove('controls-idle');if(document.fullscreenElement)idleTimer=setTimeout(()=>{if(!document.querySelector('.monitor-controls').contains(document.activeElement)){closeOptions();document.body.classList.add('controls-idle');}},6000);}
 async function keepAwake(){if(!document.fullscreenElement||document.visibilityState!=='visible'||!navigator.wakeLock)return;try{wakeLock=await navigator.wakeLock.request('screen');}catch{/* Bildschirmruhe hängt von Browser und Geräteeinstellung ab. */}}
 $('monitor-fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else{$('monitor-fullscreen').textContent='Browser-Vollbild verwenden';}}catch{$('monitor-fullscreen').textContent='Vollbild erneut versuchen';}};
 for(const mode of ['games','groups'])$('monitor-show-'+mode).onclick=()=>{detailMode=mode;lastRotation=Date.now();render();};
