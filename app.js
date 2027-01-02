@@ -10,6 +10,7 @@ import {createMemberInvitations} from './member-invitations.js';
 import {createClubAdministration,legalView} from './club-admin-ui.js';
 import {setActivePrices,setContributionRates} from './pricing.js';
 import {transferRegistrationTeam,inviteRegistrationPlayers,playerInvitationIssue} from './team-transfer.js';
+import {sameSerializedSnapshot} from './transaction.js';
 import * as E from './engine.js';
 import * as cloud from './firebase.js';
 import {createDemoRegistry} from './registration-demo.js';
@@ -141,7 +142,7 @@ async function commit(transform,options={}){
   if(!demo&&(!synced||!navigator.onLine))throw new Error('Änderungen benötigen eine bestätigte Live-Verbindung.');
   if(!demo)return cloud.mutate(transform,options.expectedRevision,options);
   if(options.expectedRevision!==undefined&&options.expectedRevision!==state?.revision)throw new Error('Der Stand wurde inzwischen geändert. Bitte erneut öffnen.');
-  if(options.id&&(JSON.stringify(state.results[options.id]??null)!==options.baseline||JSON.stringify(state.matches[options.id])!==options.match))throw new Error('Dieses Spiel wurde inzwischen geändert. Bitte erneut öffnen.');
+  if(options.id&&(!sameSerializedSnapshot(state.results[options.id]??null,options.baseline)||!sameSerializedSnapshot(state.matches[options.id],options.match)))throw new Error('Dieses Spiel wurde inzwischen geändert. Bitte erneut öffnen.');
   const next=transform(state);next.revision=(state?.revision??-1)+1;next.updatedBy='demo';next.updatedAt=Date.now();state=next;
   localStorage.setItem(DEMO_KEY,JSON.stringify(state));render();
 }
