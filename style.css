@@ -16,3 +16,15 @@ details[open]>summary:before{content:'−'}
 .queue-item{border-top:1px solid var(--line);padding-block:12px;font-size:.73rem;display:flex;gap:8px;justify-content:space-between;align-items:center;overflow-wrap:anywhere}
 .queue-item>span{min-width:0}.queue-item .button{width:auto;min-width:60px;margin:0;min-height:40px;padding:6px 9px;font-size:.68rem;flex-shrink:0}
 fieldset{margin:0;padding:0;border:0;min-width:0}legend{font-size:.8rem;font-weight:700;margin-bottom:10px}
+
+/* Kompakter persönlicher Gruppenspielplan, auch für Gäste über Teamnamen erreichbar. */
+.team-schedule-name{overflow-wrap:anywhere;margin-top:0}
+.team-game-schedule{list-style:none;padding:0;margin:18px 0;display:grid;gap:10px}
+.team-game-row{display:grid;grid-template-columns:78px minmax(0,1fr);gap:12px;padding:13px;border:1px solid var(--border,#d6dbe2);border-radius:9px;align-items:start}
+.team-game-number{font-variant-numeric:tabular-nums;color:var(--red);font-size:15px;white-space:nowrap}
+.team-game-opponent{overflow-wrap:anywhere;margin-bottom:7px;line-height:1.4}
+.team-game-status{display:inline-block;font-size:12px;font-weight:700;padding:4px 7px;border-radius:5px;background:#edf0f3;color:#465367}
+.team-game-status.won{background:#e5f2e8;color:#175d32}.team-game-status.lost{background:#fbe9e9;color:#9e2020}.team-game-status.current{background:#fff0bf;color:#714c00}
+.team-game-result{display:block;margin-top:7px;line-height:1.4;font-variant-numeric:tabular-nums}
+.team-card>.button{margin-bottom:10px}
+@media(max-width:420px){.team-game-row{grid-template-columns:64px minmax(0,1fr);gap:9px;padding:10px}.team-game-number{font-size:13px}}

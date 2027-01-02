@@ -55,9 +55,12 @@ function matchNames(game,kind='current'){
  return kind==='current'?'<div class="monitor-team">'+e(game.a)+'</div><span class="monitor-vs">gegen</span><div class="monitor-team">'+e(game.b)+'</div><small>'+e(game.label)+'</small>':e(game.a)+' <span class="monitor-vs">–</span> '+e(game.b);
 }
 function tableCard(table){
+ const next=table.upcoming[0],number=table.current?.number;
  const body=table.current?'<div class="monitor-match">'+matchNames(table.current)+'</div>':'<div class="monitor-free">'+(table.status==='disabled'?'Für neue Spiele geschlossen':state.phase==='setup'?'Warten auf den Turnierstart':state.phase==='complete'?'Turnier beendet':'Bereit für das nächste Spiel')+'</div>';
- return '<article class="monitor-card status-'+table.status+'" data-table="'+table.number+'"><header><h2>Tisch '+table.number+'</h2><span class="monitor-state">'+e(MONITOR_STATUS[table.status])+'</span></header>'+body+'</article>';
+ const preview=next?'<section class="monitor-table-next" data-next-game="'+e(next.id)+'" title="'+e(next.label+' · '+next.a+' gegen '+next.b)+'"><b>'+(table.current?'Danach':'Vorgemerkt')+(next.number?' · #'+String(next.number).padStart(2,'0'):'')+(table.upcoming.length>1?' · +'+(table.upcoming.length-1):'')+'</b><span class="monitor-next-pair">'+e(next.a)+' <span aria-label="gegen">–</span> '+e(next.b)+'</span></section>':'';
+ return '<article class="monitor-card status-'+table.status+(next?' has-next':'')+'" data-table="'+table.number+'"><header><h2>Tisch '+table.number+(number?'<span class="monitor-game-number" aria-label="Spiel '+number+'" title="'+e(table.current.label)+'">#'+String(number).padStart(2,'0')+'</span>':'')+'</h2><span class="monitor-state">'+e(MONITOR_STATUS[table.status])+'</span></header>'+body+preview+'</article>';
 }
+
 function upcomingCard(game){
  const status=game.table?(game.status==='queued'?'Vorgemerkt':MONITOR_STATUS[game.status]??'Zugeordnet'):'Zuordnung folgt';
  return '<article class="monitor-upcoming '+(game.table?'assigned':'unassigned')+'" data-game="'+e(game.id)+'"><header><b>'+(game.table?'Tisch '+game.table:'Tisch noch offen')+' · '+e(status)+'</b><small>'+e(game.label)+'</small></header><strong>'+e(game.a)+'</strong><span class="monitor-vs">gegen</span><strong>'+e(game.b)+'</strong></article>';

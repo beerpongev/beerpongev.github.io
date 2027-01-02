@@ -75,6 +75,24 @@ export function phaseMatches(state, phase = state.phase) {
 }
 export function allMatches(state) { return Object.values(dispatch(state).matches); }
 export function match(state,id) { return dispatch(state).matches[id]; }
+/** Feste Nummer wie im Gruppenspiel-Aushang; Tischereignisse ändern sie nicht. */
+export function groupGameNumber(game) {
+  return game?.phase === 'group' && Number.isSafeInteger(game.order) && game.order >= 0 ? game.order + 1 : null;
+}
+export function gameLabel(game) {
+  const number=groupGameNumber(game);
+  return number === null ? game?.label ?? '' : `Spiel ${String(number).padStart(2,'0')} · Gruppe ${game.group}`;
+}
+/** Alle Gruppenspiele eines Teams, einschließlich Ergebnisse; nur öffentliche Sportdaten. */
+export function teamGroupSchedule(state,teamId) {
+  if(!state || !state.teams.some(team=>team.id===teamId))return [];
+  const names=new Map(state.teams.map(team=>[team.id,team.name]));
+  return phaseMatches(state,'group').filter(game=>[game.a,game.b].includes(teamId)).map(game=>{
+    const side=game.a===teamId?'a':'b',other=side==='a'?'b':'a',result=state.results[game.id];
+    return {id:game.id,number:groupGameNumber(game),label:gameLabel(game),opponentId:game[other],opponent:names.get(game[other])??'Team offen',table:game.table||0,status:result?'finished':game.status,held:!!game.held,won:result?result.winner===side:null,ownCups:result?remainingCups(result,side):null,otherCups:result?remainingCups(result,other):null,overtime:!!result?.overtime,points:result?(result.winner===side?3:0):null};
+  });
+}
+
 export function activeTables(state) { return dispatch(state).count; }
 export function tablePlans(state) { return dispatch(state).plans; }
 function addEvent(state,event) {

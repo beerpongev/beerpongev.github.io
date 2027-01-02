@@ -5,7 +5,7 @@ export const MONITOR_STATUS=Object.freeze({free:'Frei',open:'Bitte zum Tisch',pr
 export function monitorSnapshot(state){
  if(!state)return null;
  const teams=new Map(state.teams.map(t=>[t.id,t.name])),games=E.phaseMatches(state);
- const game=m=>({id:m.id,label:m.label,a:teams.get(m.a)??'Team offen',b:teams.get(m.b)??'Team offen',table:m.table||0,status:m.status});
+ const game=m=>({id:m.id,number:E.groupGameNumber(m),label:E.gameLabel(m),a:teams.get(m.a)??'Team offen',b:teams.get(m.b)??'Team offen',table:m.table||0,status:m.status});
  const count=Math.min(32,Math.max(state.tableCount,...games.filter(m=>!state.results[m.id]&&m.status==='playing').map(m=>m.table)));
  const tables=Array.from({length:count},(_,i)=>{const number=i+1,current=E.activeAtTable(state,number);return{number,status:E.tableStatus(state,number),current:current?game(current):null,upcoming:E.tableQueue(state,number).filter(m=>m.status==='queued').map(game)};});
  const groupMatches=E.phaseMatches(state,'group');
