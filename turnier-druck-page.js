@@ -1,0 +1,47 @@
+import * as cloud from './firebase.js';
+import * as E from './engine.js';
+import {validateBackup} from './data.js';
+import {escapeHTML as e} from './ui.js';
+import {currentDesign} from './themes.js';
+import {installUpdates} from './updates.js';
+import {tournamentPrintModel} from './turnier-druck-model.js';
+
+const $=id=>document.getElementById(id),params=new URL(location.href).searchParams,id=params.get('turnier')||'main';
+const demo=!cloud.configured||params.get('demo')==='1',base=params.get('basis')==='online'?'beerpong-board-demo-'+cloud.liveCacheKey:'beerpong-demo-v2',key=id==='main'?base:base+'-'+id;
+let state=null,meta=null,connected=false,failed=false,confirmedAt=0,printing=false,pending=null,creatingPdf=false;
+const date=new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'medium'});
+const millis=v=>Number(v?.toMillis?.()??(Number.isFinite(v?.seconds)?v.seconds*1000:v))||0;
+function logo(){$('print-logo').src=currentDesign().logo;}logo();window.addEventListener('beerpong-design-change',logo);
+const back=new URL('./',location.href);back.searchParams.set('bereich','turnier');back.searchParams.set('turnier',id);$('print-back').href=back.href;
+function status(){const live=connected&&navigator.onLine&&!failed,el=$('print-status');el.dataset.kind=failed||!demo&&!live?'error':'info';el.textContent=demo?'DEMO · Beispieldaten, keine Live-Ergebnisse.':live?'Live-Stand geladen · bestätigt am '+date.format(confirmedAt||Date.now())+' Uhr.':state?'Keine bestätigte Live-Verbindung. Der Ausdruck zeigt den zuletzt hier geladenen Stand.':'Der Live-Stand kann derzeit nicht abgerufen werden. Bitte Verbindung prüfen und erneut aktualisieren.';const selected=[...document.querySelectorAll('[data-section]')].some(i=>i.checked);$('print-now').disabled=!state||!selected||creatingPdf;$('print-pdf').disabled=!state||!selected||creatingPdf;}
+function heading(label){const updated=millis(state?.updatedAt),live=connected&&navigator.onLine&&!failed;return `<header class="document-heading"><h2>${e(meta?.title||state.title||'Beerpong-Turnier')} · ${label}</h2><p>${e([meta?.date,meta?.venue].filter(Boolean).join(' · '))}${meta?.date||meta?.venue?' · ':''}${e(E.LABELS[state.phase])} · ${demo?'DEMO · ':''}${updated?'Zuletzt gespeichert: '+e(date.format(updated))+' Uhr':'Speicherzeit im Turnierstand nicht hinterlegt'}${confirmedAt?' · Live-Abruf: '+e(date.format(confirmedAt))+' Uhr':''}</p>${!demo&&!live?'<p class="source-warning">Keine bestätigte Live-Verbindung: Dieser Ausdruck kann veraltet sein.</p>':''}</header>`;}
+function treeCard(game){const r=game.result;return `<article class="tree-card${game.id==='bronze-1'?' bronze':''}" data-bracket-game="${e(game.id)}"><h4>${e(game.label)}</h4><div class="tree-team">${e(game.a)}${r?.winner==='a'?' <span class="winner-mark">✓</span>':''}</div><div class="tree-team">${e(game.b)}${r?.winner==='b'?' <span class="winner-mark">✓</span>':''}</div><p>${r?`${r.cups} Restbecher${r.overtime?' · Verlängerung':''}`:'Sieger: __________________'}</p></article>`;}
+function sections(){for(const input of document.querySelectorAll('[data-section]')){const section=$('print-'+input.dataset.section);if(section)section.hidden=!input.checked;}status();}
+function render(){
+ if(printing||!state)return;const view=tournamentPrintModel(state);
+ $('print-document').innerHTML=`<section id="print-groups" class="print-section">${heading('Gruppenstände')}<div class="groups-grid">${view.groups.map(g=>`<article class="group-card" data-print-group="${g.name}"><h3>Gruppe ${g.name} · ${g.finished}/${g.total} Spiele</h3><table><thead><tr><th>Pl.</th><th>Team</th><th>Sp.</th><th>Pkt.</th><th>Diff.</th></tr></thead><tbody>${g.rows.map(r=>`<tr><td>${r.position}${r.tied?'*':''}</td><td>${e(r.name)}</td><td>${r.played}</td><td>${r.points}</td><td>${r.diff>0?'+':''}${r.diff}</td></tr>`).join('')||'<tr><td colspan="5">Noch keine Teams zugeordnet.</td></tr>'}</tbody></table>${g.tied?'<p class="decision-note">* Gleichstand: Entscheidung der Spielleitung noch offen.</p>':''}${g.decision?'<p>Gruppenentscheidung: '+e(g.decision)+'</p>':''}</article>`).join('')}</div></section>
+ <section id="print-games" class="print-section">${heading('Spielplan & Ergebnisse')}<p class="games-note">${view.finished} von ${view.games.length} Spielen beendet. Freie Ergebnisfelder sind zum Ergänzen auf Papier vorgesehen.${view.planned?' Gruppenphase noch nicht gestartet: Paarungen aus der aktuellen Gruppeneinteilung abgeleitet.':''}${view.planningIssue?' '+e(view.planningIssue):''}</p><div class="table-scroll"><table class="games-table"><colgroup><col class="number"><col class="round"><col class="pairing"><col class="winner"><col class="cups"><col class="status"></colgroup><thead><tr><th>Nr.</th><th>Gruppe / Runde</th><th>Team A – Team B</th><th>Sieger</th><th>Restbecher</th><th>Status / Tisch</th></tr></thead><tbody>${view.games.map((g,i)=>`${i===0||g.phase!==view.games[i-1].phase?'<tr class="phase-row"><th colspan="6">'+e(E.LABELS[g.phase])+'</th></tr>':''}<tr data-print-game="${e(g.id)}"><td>${g.number}</td><td>${e(g.group?'Gruppe '+g.group:g.label)}</td><td>${e(g.a)} – ${e(g.b)}</td><td>${g.winner?e(g.winner):'<span class="paper-line"></span>'}</td><td>${g.cups===null?'<span class="paper-line"></span>':g.cups+(g.overtime?' (V)':'')}</td><td>${e(g.status)}${g.table?'<br>Tisch '+g.table:''}</td></tr>`).join('')||'<tr><td colspan="6">Noch keine Paarungen vorhanden.</td></tr>'}</tbody></table></div><p class="games-note">Restbecher = übrige Becher des Verlierers; nach Verlängerung immer 1. V = Verlängerung. Der tatsächliche Aufruf kann von der gedruckten Reihenfolge abweichen.</p></section>
+ <section id="print-bracket" class="print-section">${heading('Turnierbaum')}<p class="games-note">✓ = Sieger. Noch nicht feststehende Teilnehmer sind als Gruppenplatz oder Sieger/Verlierer der vorherigen Runde bezeichnet.</p><div class="tree-scroll"><div class="tree">${view.rounds.map(round=>`<section class="tree-round"><h3>${e(round.label)}</h3><div class="tree-games${round.id==='final'?' tree-final':''}">${round.games.map(treeCard).join('')}</div></section>`).join('')}</div></div></section>`;
+ sections();
+}
+function accept(next){if(printing){pending={next};return;}try{state=next?validateBackup({format:'beerpong-v2',state:next}):null;failed=false;if(state&&connected&&!demo&&navigator.onLine)confirmedAt=Date.now();if(state)render();else{$('print-document').innerHTML='<p class="print-error">Für dieses Turnier ist kein Spielplan vorhanden.</p>';status();}}catch{failed=true;status();}}
+function loadDemo(){try{const saved=localStorage.getItem(key);accept(saved?JSON.parse(saved):id==='main'?E.demoTournament():{...E.emptyTournament(),title:'Turnierdemo'});}catch{failed=true;status();}}
+for(const input of document.querySelectorAll('[data-section]'))input.addEventListener('change',sections);
+$('print-now').onclick=()=>window.print();
+$('print-pdf').onclick=async()=>{
+ if(!state||creatingPdf)return;creatingPdf=true;status();const notice=$('print-download-status');notice.hidden=false;notice.dataset.kind='info';notice.textContent='PDF wird erstellt …';
+ const snapshot=state,view=tournamentPrintModel(snapshot),selected=[...document.querySelectorAll('[data-section]')].filter(c=>c.checked).map(c=>c.dataset.section),updated=millis(snapshot.updatedAt);
+ const options={title:meta?.title||snapshot.title||'Beerpong-Turnier',subtitle:[meta?.date,meta?.venue,E.LABELS[snapshot.phase],updated?'Gespeichert: '+date.format(updated)+' Uhr':'Speicherzeit nicht hinterlegt',confirmedAt?'Live-Abruf: '+date.format(confirmedAt)+' Uhr':''].filter(Boolean).join(' · '),logo:currentDesign().logo,sections:selected,demo,warning:!demo&&(!connected||!navigator.onLine||failed)?'Keine bestätigte Live-Verbindung: Dieser Ausdruck kann veraltet sein.':''};
+ try{const {createTournamentPrintPDF}=await import('./turnier-druck-pdf.js'),bytes=await createTournamentPrintPDF(view,options),url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download='turnierstand-'+id+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);notice.textContent='PDF erstellt. Die Datei enthält den beim Start des Downloads abgerufenen Stand.';}
+ catch(error){notice.dataset.kind='error';notice.textContent=error.message||'Die PDF konnte nicht erstellt werden. Bitte Verbindung prüfen oder Drucken verwenden.';}
+ finally{creatingPdf=false;status();}
+};
+$('print-refresh').onclick=()=>{if(demo)loadDemo();else{failed=false;connected=false;status();cloud.selectTournament(id);}};
+window.addEventListener('beforeprint',()=>{printing=true;});
+window.addEventListener('afterprint',()=>{printing=false;if(pending){const p=pending;pending=null;accept(p.next);}else render();});
+window.addEventListener('offline',()=>{connected=false;render();status();});window.addEventListener('online',status);
+window.addEventListener('storage',event=>{if(demo&&(event.key===key||event.key===null))loadDemo();});
+if(!/^[a-zA-Z0-9_-]{1,80}$/.test(id)){failed=true;status();}
+else if(demo)loadDemo();
+else void cloud.connect({publicOnly:true,initialTournamentId:id,onState:accept,onConnection:value=>{connected=value;if(state)render();else status();},onCatalog:rows=>{meta=rows.find(t=>t.id===id)||null;render();},onUser:()=>{},onRole:()=>{},onUsers:()=>{},onError:()=>{failed=true;connected=false;status();if(state)render();}}).catch(()=>{failed=true;status();});
+void installUpdates();
